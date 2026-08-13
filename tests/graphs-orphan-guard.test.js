@@ -1,4 +1,4 @@
-// Orphan guard on POST /api/graphs (see src/routes/graphs.js + auth-model.md).
+// Orphan guard on POST /api/graphs (see src/routes/graphs.ts + auth-model.md).
 //
 // On an accounts-enabled instance, an unauthenticated create must NOT silently
 // succeed as an owner-less graph — that graph never shows in the user's "My
@@ -20,7 +20,7 @@ let pool;
 beforeAll(async () => {
   process.env.DATABASE_URL = TEST_URL;
   delete process.env.AUTH_PROVIDER;
-  app = (await import('../src/app.js')).default;
+  app = (await import('../src/app.ts')).default;
   pool = getTestPool();
   // Header adapter → provider 'test-header' → authEnabled() === true.
   _setAdapterForTests(makeHeaderAuthAdapter());

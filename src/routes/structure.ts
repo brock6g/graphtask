@@ -8,7 +8,7 @@
 // route derives that, and stores nothing: like /frontier, the answer is a fold
 // over live rows.
 //
-// Read-only and read-guarded. The region math is in src/planRegions.js.
+// Read-only and read-guarded. The region math is in src/planRegions.ts.
 
 import { Router } from 'express';
 import pool from '../db.ts';

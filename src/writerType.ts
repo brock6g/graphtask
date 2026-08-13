@@ -1,7 +1,7 @@
 // Reads writer identification headers and attaches them to the request.
 // `req.writerType` stays for backward compatibility — defaults to 'human' so
 // an unidentified request never silently wins as an agent (matters for
-// human-wins-on-same-field conflict resolution in src/merge.js).
+// human-wins-on-same-field conflict resolution in src/merge.ts).
 //
 // `req.writer = {id, name, type}` is the richer shape used by presence:
 //   - id: from X-Writer-Id (max 128 chars), or null if absent

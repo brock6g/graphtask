@@ -2,7 +2,7 @@
 // subscribed client as a kind:'report' frame WITHOUT masquerading as a graph
 // edit: it emits NO tasks/edges frames and never bumps graphs.updated_at /
 // version. Unlike the in-process presence broadcast (tests/presence.test.js),
-// this rides the DB-backed LISTEN/NOTIFY path in src/sse.js, so delivery is
+// this rides the DB-backed LISTEN/NOTIFY path in src/sse.ts, so delivery is
 // asynchronous across Postgres connections — we POLL the captured frames rather
 // than assume a synchronous broadcast. Setup mirrors tests/reports-all.test.js
 // (header-auth adapter) and tests/presence.test.js (subscribe + fakeRes.write).
@@ -68,7 +68,7 @@ beforeAll(async () => {
   // established would be lost. Warm up: fire pg_notify on a sentinel graph_id we
   // subscribe and wait until it round-trips, proving the pipe is live before any
   // test issues writes.
-  app = (await import('../src/app.js')).default;
+  app = (await import('../src/app.ts')).default;
   pool = getTestPool();
   _setAdapterForTests(makeHeaderAuthAdapter());
 

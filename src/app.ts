@@ -66,7 +66,7 @@ app.get('/api/config', (req, res) => {
 // mutation, payload `{ graph_id, kind, op }`. Browser subscribes via
 // EventSource and refetches the graph on each event. canRead-gated so that
 // auth-on instances don't leak private graph traffic to anonymous viewers.
-app.get('/api/graphs/:gid/events', requireGraph('read'), (req, res) => {
+app.get<{ gid: string }>('/api/graphs/:gid/events', requireGraph('read'), (req, res) => {
   const { gid } = req.params;
   // Cap concurrent SSE connections to stay below the process fd ceiling.
   // Browsers using EventSource will retry automatically after Retry-After.

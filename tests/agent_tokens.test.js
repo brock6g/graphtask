@@ -19,7 +19,7 @@ async function makeUser(p, suffix) {
 beforeAll(async () => {
   process.env.DATABASE_URL = TEST_URL;
   delete process.env.AUTH_PROVIDER;
-  app = (await import('../src/app.js')).default;
+  app = (await import('../src/app.ts')).default;
   pool = getTestPool();
   _setAdapterForTests(makeHeaderAuthAdapter());
   agentFns = await import('../src/auth/agent_tokens.ts');

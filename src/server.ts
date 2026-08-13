@@ -1,5 +1,6 @@
-import app from './app.js';
+import app from './app.ts';
 import pool, { applySchema } from './db.ts';
+import { errorMessage } from './errors.ts';
 import { configFromEnv } from './search/config.ts';
 import { createEmbeddingProvider } from './search/providers/embedding.ts';
 import { createChunkIndexer } from './search/indexer.ts';
@@ -19,7 +20,7 @@ try {
   await applySchema(pool);
   console.log('graphtask schema applied');
 } catch (err) {
-  console.error('graphtask schema apply failed —', err.message);
+  console.error('graphtask schema apply failed —', errorMessage(err));
   process.exit(1);
 }
 
@@ -29,7 +30,7 @@ try {
 // first backfill can take seconds and the server must serve immediately
 // (lexical search answers regardless; dense fills in as the store catches up).
 try {
-  const provider = createEmbeddingProvider(configFromEnv().providers.embedding);
+  const provider = createEmbeddingProvider(configFromEnv().providers?.embedding ?? {});
   if (provider) {
     // EMBED_TASKS_PER_PASS (default 1): how many queued tasks to embed in one
     // provider.embed() call. Raise it on parallel/remote embedding backends
@@ -37,12 +38,12 @@ try {
     // no-op on the in-process CPU backend. (E14.3)
     const tasksPerPass = Number(process.env.EMBED_TASKS_PER_PASS) || 1;
     const indexer = createChunkIndexer({ pool, provider, tasksPerPass });
-    indexer.start().catch((err) => {
-      console.error('[search-index] failed to start —', err.message);
+    indexer.start().catch((err: unknown) => {
+      console.error('[search-index] failed to start —', errorMessage(err));
     });
   }
 } catch (err) {
-  console.error('[search-index] not started —', err.message);
+  console.error('[search-index] not started —', errorMessage(err));
 }
 
 // Warm the search models off the request path (not awaited — same rationale as
@@ -51,7 +52,7 @@ try {
 const warmT0 = performance.now();
 warmupDefaultService()
   .then(() => console.log(`[search-warmup] models warm in ${Math.round(performance.now() - warmT0)}ms`))
-  .catch((err) => console.error('[search-warmup] failed —', err.message));
+  .catch((err: unknown) => console.error('[search-warmup] failed —', errorMessage(err)));
 
 app.listen(PORT, HOST, () => {
   console.log(`graphtask running on ${HOST}:${PORT}`);

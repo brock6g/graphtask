@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Cross-graph eval (#223 E1, part 3) — the FIRST eval coverage for the
-// "All graphs" path (POST /api/search, src/routes/searchAll.js). Runs the
+// "All graphs" path (POST /api/search, src/routes/searchAll.ts). Runs the
 // production SearchService over ctx.gids exactly like the route does (multi-
 // graph corpus load + store-ANN scoped to the gid set + expansion + rerank),
 // against eval/dataset-crossgraph.json's frozen queries/qrels.

@@ -77,7 +77,7 @@ async function recreateDb() {
 function startServer() {
   // Minimal env on purpose: no EMBEDDING_*/RERANK_* so search stays lexical
   // and no model loads; capped heap so this box's memory stays safe.
-  const child = spawn(process.execPath, ['--max-old-space-size=384', 'src/server.js'], {
+  const child = spawn(process.execPath, ['--max-old-space-size=384', 'src/server.ts'], {
     env: {
       PATH: process.env.PATH,
       HOME: process.env.HOME,

@@ -1,5 +1,5 @@
 // Express request lifecycle augmentation. These properties are initialized for
-// every request by the middleware chain in src/app.js:
+// every request by the middleware chain in src/app.ts:
 //   - writerType middleware always sets `writerType` and `writer`;
 //   - verifyAuth always sets `user` and `viaAgentToken`;
 //   - requireGraph is the ONLY owner of `graph` and `graphMember`, so they stay

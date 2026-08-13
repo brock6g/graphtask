@@ -10,7 +10,7 @@
 // isolation. It overlaps the E16.6 probe tests on purpose but focuses on:
 //   - report writes (INSERT + UPDATE) leave graphs.updated_at/version untouched;
 //   - the report notify is isolated (exactly one kind:report frame, ZERO
-//     tasks/edges frames) over the real LISTEN/NOTIFY path in src/sse.js;
+//     tasks/edges frames) over the real LISTEN/NOTIFY path in src/sse.ts;
 //   - the staleness baseline holds for the TASK path AND the EDGE path (E16.6
 //     only exercised tasks) AND a graph rename (any graph write counts);
 //   - a report re-write does NOT clear staleness.
@@ -92,7 +92,7 @@ beforeAll(async () => {
   // be lost. Warm up on a sentinel graph_id until a frame round-trips, proving
   // the pipe is live before the isolation test writes. (Copied from
   // tests/report-sse.test.js.)
-  app = (await import('../src/app.js')).default;
+  app = (await import('../src/app.ts')).default;
   pool = getTestPool();
   _setAdapterForTests(makeHeaderAuthAdapter());
 

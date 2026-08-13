@@ -31,4 +31,4 @@ ulimit -Sn 65535 2>/dev/null || ulimit -Sn "$(ulimit -Hn)" 2>/dev/null || true
 export DATABASE_URL="postgresql://postgres@localhost/graphtask"
 export HOST="${HOST:-0.0.0.0}"
 export PORT="${PORT:-3000}"
-exec node /app/src/server.js
+exec node /app/src/server.ts

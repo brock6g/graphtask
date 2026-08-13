@@ -11,7 +11,7 @@ let ids; // { power, dist, energy, kanban, utils }
 
 beforeAll(async () => {
   process.env.DATABASE_URL = TEST_URL;
-  const mod = await import('../src/app.js');
+  const mod = await import('../src/app.ts');
   app = mod.default;
   pool = getTestPool();
 });

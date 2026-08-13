@@ -58,7 +58,7 @@ because it's the reason a citation-validity script alone isn't sufficient.
   flagging the report's described "frontier query" (params, 7 nodes, `stale` /
   `verified_at` / `importance` fields) as invented output with no matching
   endpoint. That was the judge's own gap, not the report's: `POST
-  /api/graphs/:gid/frontier` (`src/routes/frontier.js`) is a real, separate,
+  /api/graphs/:gid/frontier` (`src/routes/frontier.ts`) is a real, separate,
   read-gated endpoint the judge hadn't been told about — the judge only knew
   about `/context` and assumed no other option existed. Calling it live with
   default params reproduces the report's claim exactly (same 7 node ids, same

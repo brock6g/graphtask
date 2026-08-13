@@ -66,7 +66,7 @@ describe('resolveNodeRoute (single-node permalink)', () => {
 
   it('a graph PATH is only a node link when the node param rides along', () => {
     // The same pathname serves both surfaces; the query decides. The server
-    // (src/app.js) additionally requires NO explicit ?view= to serve the
+    // (src/app.ts) additionally requires NO explicit ?view= to serve the
     // reading page — ?view=graph/reader open the SPA.
     for (const p of ['/g/abc123', '/graph/abc123', '/', '/nope']) {
       const asGraph = resolveRoute(p).kind === 'graph';

@@ -10,7 +10,7 @@
 //     updated_at: number }
 //
 // Cleanup: presence.depart fires on Stop hook / sendBeacon / 30-min reaper;
-// the wiring in src/app.js calls clearSelection on every depart so a
+// the wiring in src/app.ts calls clearSelection on every depart so a
 // disappearing peer's outlines and cursor wipe within one SSE round-trip.
 
 const RATE_LIMIT_MS = 50;

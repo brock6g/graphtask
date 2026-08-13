@@ -75,7 +75,7 @@ describe('reader citations are followable links', () => {
   // The node permalink shape (/g/<gid>?node=<id>) is agreed across files that
   // never import each other at runtime: route-parse.js builds it, app.js's
   // citeNodeHref fallback re-types it for when the module shim didn't load,
-  // and src/app.js's routing serves the reading page for exactly that shape.
+  // and src/app.ts's routing serves the reading page for exactly that shape.
   // If the fallback drifts, citations quietly start booting the SPA (or 404)
   // only for users whose RouteParse import failed — invisible in normal runs.
   it('the citation fallback href matches the permalink shape route-parse owns', () => {

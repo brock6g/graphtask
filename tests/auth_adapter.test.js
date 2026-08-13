@@ -12,7 +12,7 @@ beforeAll(async () => {
   // and restoring.
   delete process.env.AUTH_PROVIDER;
   _resetAdapterCacheForTests();
-  const mod = await import('../src/app.js');
+  const mod = await import('../src/app.ts');
   app = mod.default;
   pool = getTestPool();
 });
