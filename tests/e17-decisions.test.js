@@ -8,7 +8,7 @@
 import request from 'supertest';
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import { getTestPool, TEST_URL } from './setup.js';
-import { validateMeta, applyDefaults } from '../src/markdown.js';
+import { validateMeta, applyDefaults } from '../src/markdown.ts';
 
 let app;
 let pool;

@@ -8,14 +8,27 @@
 // so a lexical-only pipeline ranks identically to raw lexicalSearch. Adding a
 // second retriever later changes nothing about how the first is read.
 
-import { makeCandidate } from './types.js';
+import { makeCandidate } from './types.ts';
+import type { Candidate } from './types.ts';
 
-const DEFAULT_RRF_K = 60;
+export const DEFAULT_RRF_K = 60;
 
 /** Key candidates by node id, compared as strings so number/string ids from
  *  different retrievers (lexical=int rows, dense=int rows) interoperate. */
-function keyOf(c) {
+function keyOf(c: Candidate): string {
   return String(c.taskId);
+}
+
+interface FusionOpts {
+  k?: number;
+  weights?: number[];
+}
+
+interface AccEntry {
+  cand: Candidate;
+  score: number;
+  order: number;
+  sources: Set<string>;
 }
 
 /**
@@ -23,15 +36,11 @@ function keyOf(c) {
  * rank_i is the 1-based position of d in list i (absent ⇒ no contribution).
  * Rank-based, so it needs no score normalization across heterogeneous
  * retrievers — its whole reason for being the default.
- *
- * @param {Array<Array<Object>>} lists  ranked candidate lists (strongest first)
- * @param {{k?:number, weights?:number[]}} [opts]
- * @returns {Array<Object>} fused candidates, strongest first
  */
-export function rrf(lists, opts = {}) {
+export function rrf(lists: Candidate[][], opts: FusionOpts = {}): Candidate[] {
   const k = opts.k ?? DEFAULT_RRF_K;
   const weights = opts.weights;
-  const acc = new Map(); // key -> { cand, score, order, sources }
+  const acc = new Map<string, AccEntry>(); // key -> { cand, score, order, sources }
   let order = 0;
   lists.forEach((list, li) => {
     const w = weights ? (weights[li] ?? 1) : 1;
@@ -58,9 +67,9 @@ export function rrf(lists, opts = {}) {
  * lists it appears in. Requires comparable scores, so it's a niche alternate;
  * RRF is the default precisely because it doesn't.
  */
-export function merge(lists, opts = {}) {
+export function merge(lists: Candidate[][], opts: FusionOpts = {}): Candidate[] {
   const weights = opts.weights;
-  const acc = new Map();
+  const acc = new Map<string, AccEntry>();
   let order = 0;
   lists.forEach((list, li) => {
     const w = weights ? (weights[li] ?? 1) : 1;
@@ -84,9 +93,9 @@ export function merge(lists, opts = {}) {
  * Concat: first-list-wins de-dup, preserving each list's internal order. No
  * re-scoring — the simplest joiner, useful when one retriever is authoritative.
  */
-export function concat(lists) {
-  const seen = new Set();
-  const out = [];
+export function concat(lists: Candidate[][]): Candidate[] {
+  const seen = new Set<string>();
+  const out: Candidate[] = [];
   for (const list of lists) {
     for (const cand of list) {
       const key = keyOf(cand);
@@ -110,7 +119,7 @@ export function concat(lists) {
  *  making dense look like it contributed nothing even when it shaped the
  *  rank. `meta.sources` carries the full, deduped list of contributing
  *  retrievers so callers can tell agreement from single-leg-only hits. */
-function finalize(acc, mode) {
+function finalize(acc: Map<string, AccEntry>, mode: 'rrf' | 'merge'): Candidate[] {
   const rows = [...acc.values()];
   rows.sort((a, b) => (b.score - a.score) || (a.order - b.order));
   return rows.map(({ cand, score, sources }) =>
@@ -121,12 +130,14 @@ function finalize(acc, mode) {
   );
 }
 
-const STRATEGIES = { rrf, merge, concat };
+const STRATEGIES = { rrf, merge, concat } satisfies Record<FusionStrategyName, (lists: Candidate[][], opts?: FusionOpts) => Candidate[]>;
+
+type FusionStrategyName = 'rrf' | 'merge' | 'concat';
 
 /** Resolve a joiner by config mode. Unknown modes fall back to RRF (the safe
  *  default) rather than throwing — fusion should never be the thing that hard-
  *  fails a search. Config validation rejects unknown modes up front anyway. */
-export function getJoiner(mode = 'rrf') {
+export function getJoiner(mode: FusionStrategyName = 'rrf'): { name: FusionStrategyName; fuse: (lists: Candidate[][], opts?: FusionOpts) => Candidate[] } {
   const fn = STRATEGIES[mode] || rrf;
   return { name: mode in STRATEGIES ? mode : 'rrf', fuse: fn };
 }

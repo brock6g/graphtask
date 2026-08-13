@@ -4,7 +4,27 @@
 // same auth-by-credential rule as the embedding provider — one HTTP contract,
 // local TEI and Modal differ only by url/model/auth.
 
-import { authHeaders, postJson } from './http.js';
+import type { RerankProvider } from '../types.ts';
+import { authHeaders, postJson } from './http.ts';
+import type { JsonFetch } from './http.ts';
+
+export interface RerankProviderConfig {
+  backend?: string;
+  url?: string;
+  model?: string;
+  token?: string;
+  modalKey?: string;
+  modalSecret?: string;
+  timeoutMs?: number;
+  retries?: number;
+  batchSize?: number;
+  dtype?: string;
+}
+
+export interface RerankProviderDeps {
+  fetchImpl?: JsonFetch;
+  transformers?: unknown;
+}
 
 const HTTP_BACKENDS = new Set(['http', 'local', 'modal', 'api']);
 
@@ -18,19 +38,33 @@ const HTTP_BACKENDS = new Set(['http', 'local', 'modal', 'api']);
 const DEFAULT_ONNX_RERANKER = 'Xenova/ms-marco-TinyBERT-L-2-v2';
 const DEFAULT_ONNX_DTYPE = 'q8'; // int8 — same accuracy as fp32 in the bake-off, ~1.5x faster
 
-/**
- * @param {{backend?:string, url?:string, model?:string, token?:string,
- *          modalKey?:string, modalSecret?:string,
- *          timeoutMs?:number, retries?:number}} [cfg]
- * @param {{fetchImpl?:Function, transformers?:Object}} [deps]
- * @returns {import('../types.js').RerankProvider | null}
- */
-export function createRerankProvider(cfg = {}, deps = {}) {
+export function createRerankProvider(cfg: RerankProviderConfig = {}, deps: RerankProviderDeps = {}): RerankProvider | null {
   const backend = cfg.backend || 'none';
   if (backend === 'none') return null;
   if (HTTP_BACKENDS.has(backend)) return createHttpRerankProvider(cfg, deps);
   if (backend === 'local-onnx') return createLocalOnnxRerankProvider(cfg, deps);
   throw new Error(`unknown rerank backend "${backend}"`);
+}
+
+interface Tokenizer {
+  (texts: string[], opts: { text_pair: string[]; padding: boolean; truncation: boolean }): unknown;
+}
+
+interface SequenceModel {
+  (inputs: unknown): Promise<{ logits: { tolist(): unknown[][] } }>;
+}
+
+interface TransformersRerankLib {
+  AutoTokenizer: { from_pretrained(model: string): Promise<Tokenizer> };
+  AutoModelForSequenceClassification: {
+    from_pretrained(model: string, opts?: { dtype?: string }): Promise<SequenceModel>;
+  };
+}
+
+function isTransformersRerankLib(v: unknown): v is TransformersRerankLib {
+  if (v === null || typeof v !== 'object') return false;
+  if (!('AutoTokenizer' in v) || !('AutoModelForSequenceClassification' in v)) return false;
+  return true;
 }
 
 // In-process cross-encoder via @huggingface/transformers (ONNX) — the zero-
@@ -41,7 +75,7 @@ export function createRerankProvider(cfg = {}, deps = {}) {
 // (imported lazily) so http/none users don't pay for onnxruntime.
 const DEFAULT_RERANK_BATCH = 8; // bound cross-encoder activation memory (long docs OOM in one shot)
 
-function createLocalOnnxRerankProvider(cfg, { transformers } = {}) {
+function createLocalOnnxRerankProvider(cfg: RerankProviderConfig, { transformers }: RerankProviderDeps = {}): RerankProvider {
   const model = cfg.model || DEFAULT_ONNX_RERANKER;
   const batchSize = cfg.batchSize ?? DEFAULT_RERANK_BATCH;
   // dtype selects the ONNX weights variant: 'q8' (int8, the default) measured
@@ -49,20 +83,26 @@ function createLocalOnnxRerankProvider(cfg, { transformers } = {}) {
   // Override per deployment (RERANK_DTYPE) — e.g. 'fp32' if a model lacks q8
   // weights. Only applies to local-onnx; the http/GPU track is unaffected.
   const dtype = cfg.dtype ?? DEFAULT_ONNX_DTYPE;
-  let modelPromise = null;
+  let modelPromise: Promise<{ tokenizer: Tokenizer; seqModel: SequenceModel }> | null = null;
 
   async function getModel() {
     if (!modelPromise) {
       modelPromise = (async () => {
-        let lib = transformers;
+        let lib = isTransformersRerankLib(transformers) ? transformers : undefined;
         if (!lib) {
           try {
-            lib = await import('@huggingface/transformers');
+            const mod: unknown = await import('@huggingface/transformers');
+            lib = isTransformersRerankLib(mod) ? mod : undefined;
           } catch (err) {
             throw new Error(
               "rerank backend 'local-onnx' needs the optional '@huggingface/transformers' package — run: npm install @huggingface/transformers",
             );
           }
+        }
+        if (!lib) {
+          throw new Error(
+            "rerank backend 'local-onnx' needs the optional '@huggingface/transformers' package — run: npm install @huggingface/transformers",
+          );
         }
         const modelOpts = dtype ? { dtype } : {};
         const [tokenizer, seqModel] = await Promise.all([
@@ -82,7 +122,7 @@ function createLocalOnnxRerankProvider(cfg, { transformers } = {}) {
       if (!Array.isArray(docs)) throw new Error('rerank(query, docs) expects an array of documents');
       if (docs.length === 0) return [];
       const { tokenizer, seqModel } = await getModel();
-      const out = [];
+      const out: number[] = [];
       // Batched cross-encoder passes. The query repeats as the first segment,
       // each doc is the text_pair second segment. Small batches keep peak
       // activation memory bounded — a single pass over many long docs OOMs.
@@ -97,7 +137,7 @@ function createLocalOnnxRerankProvider(cfg, { transformers } = {}) {
         // bge-reranker is single-logit regression; sigmoid → [0,1] relevance.
         for (const row of logits.tolist()) {
           const x = Array.isArray(row) ? row[0] : row;
-          out.push(1 / (1 + Math.exp(-x)));
+          out.push(1 / (1 + Math.exp(-Number(x))));
         }
       }
       return out;
@@ -105,13 +145,16 @@ function createLocalOnnxRerankProvider(cfg, { transformers } = {}) {
   };
 }
 
-function createHttpRerankProvider(cfg, { fetchImpl } = {}) {
+function createHttpRerankProvider(cfg: RerankProviderConfig, { fetchImpl }: RerankProviderDeps = {}): RerankProvider {
   const fetchFn = fetchImpl || globalThis.fetch;
   if (!cfg.url) throw new Error('http rerank provider requires a url (RERANK_URL)');
   const url = cfg.url;
   const modelId = cfg.model || '';
   const headers = authHeaders(cfg);
-  const opts = { timeoutMs: cfg.timeoutMs, retries: cfg.retries };
+  const opts = {
+    ...(cfg.timeoutMs !== undefined ? { timeoutMs: cfg.timeoutMs } : {}),
+    ...(cfg.retries !== undefined ? { retries: cfg.retries } : {}),
+  };
 
   return {
     modelId,
@@ -120,14 +163,19 @@ function createHttpRerankProvider(cfg, { fetchImpl } = {}) {
       if (!Array.isArray(docs)) throw new Error('rerank(query, docs) expects an array of documents');
       if (docs.length === 0) return [];
       const data = await postJson(fetchFn, url, { query, documents: docs, model: modelId }, headers, opts);
-      const scores = data && data.scores;
+      const payload = isRecord(data) ? data : {};
+      const scores = payload.scores;
       if (!Array.isArray(scores)) throw new Error('rerank response missing "scores" array');
       if (scores.length !== docs.length) {
         throw new Error(`rerank score count mismatch: sent ${docs.length}, got ${scores.length}`);
       }
-      return scores;
+      return scores.map(Number);
     },
   };
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 
 export default { createRerankProvider };

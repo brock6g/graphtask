@@ -17,9 +17,9 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { resolveConnectionString, createPool } from '../src/db.ts';
-import { assemblePipeline, loadCorpus } from '../src/search/service.js';
-import { createEmbeddingProvider } from '../src/search/providers/embedding.js';
-import { createRerankProvider } from '../src/search/providers/rerank.js';
+import { assemblePipeline, loadCorpus } from '../src/search/service.ts';
+import { createEmbeddingProvider } from '../src/search/providers/embedding.ts';
+import { createRerankProvider } from '../src/search/providers/rerank.ts';
 import { scoreQuery, meanScores, percentile } from './metrics.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

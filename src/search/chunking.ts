@@ -23,16 +23,29 @@ export const DEFAULT_OVERLAP_TOKENS = 50;
 const FENCE = '---';
 const HEADING = /^#{1,6}\s+/;
 
+export type TokenEstimator = (text: string) => number;
+
+export interface ChunkOpts {
+  targetTokens?: number;
+  overlapTokens?: number;
+  estimateTokens?: TokenEstimator;
+}
+
+export interface Chunk {
+  index: number;
+  text: string;
+  embedText: string;
+  tokens: number;
+}
+
 /**
  * Rough token estimate. A real subword tokenizer (BGE-M3 = XLM-RoBERTa
  * SentencePiece) lands with P2.1; until then ~4 chars/token is the standard
  * sizing proxy — good enough to decide chunk counts, NOT a substitute for the
  * model's own count. The dry-run labels every number it prints as an estimate.
  * Injectable via opts.estimateTokens so the real tokenizer swaps in cleanly.
- * @param {string} text
- * @returns {number}
  */
-export function estimateTokens(text) {
+export function estimateTokens(text: string): number {
   if (!text) return 0;
   return Math.ceil(text.length / 4);
 }
@@ -43,12 +56,10 @@ export function estimateTokens(text) {
  * module; kept consistent here on purpose). Pulls title/description out of the
  * YAML head and returns the body with the fence stripped. We never embed the
  * YAML syntax, `status`, or timestamps — those are columns, not meaning (#190).
- * @param {string} content
- * @returns {{title:string, description:string, body:string}}
  */
-export function parseNode(content) {
+export function parseNode(content: string): { title: string; description: string; body: string } {
   const text = content || '';
-  let meta = {};
+  const meta: Record<string, string> = {};
   let body = text;
   if (text.startsWith(FENCE + '\n')) {
     const end = text.indexOf('\n' + FENCE, FENCE.length);
@@ -69,17 +80,17 @@ export function parseNode(content) {
 
 /** sha256 of the whole node content — the re-chunk trigger (#190 write path:
  *  skip embed entirely when this is unchanged). */
-export function contentSha(content) {
+export function contentSha(content: string): string {
   return createHash('sha256').update(content || '', 'utf8').digest('hex');
 }
 
 // Split a section into heading-led blocks. A new section starts at every
 // heading line (## sections are the natural boundaries — 387 of them across the
 // 73 market nodes), with any pre-heading preamble kept as the first section.
-function splitSections(body) {
+function splitSections(body: string): string[] {
   const lines = body.split('\n');
-  const sections = [];
-  let cur = [];
+  const sections: string[] = [];
+  let cur: string[] = [];
   for (const line of lines) {
     if (HEADING.test(line) && cur.some((l) => l.trim() !== '')) {
       sections.push(cur.join('\n').trim());
@@ -96,8 +107,8 @@ function splitSections(body) {
 // paragraphs first, fall back to sentences, then a hard word-window split for
 // the rare single sentence that still overflows. Each returned unit is the
 // finest granularity we'll pack with overlap.
-function explodeToUnits(section, target, estimate) {
-  const out = [];
+function explodeToUnits(section: string, target: number, estimate: TokenEstimator): string[] {
+  const out: string[] = [];
   for (const para of section.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean)) {
     if (estimate(para) <= target) { out.push(para); continue; }
     for (const sent of para.match(/[^.!?\n]+[.!?]*\s*|\n+/g) || [para]) {
@@ -117,10 +128,10 @@ function explodeToUnits(section, target, estimate) {
 // unit-bounded) on purpose: an overlap that swallowed a whole paragraph would
 // nearly double the chunk — the bug that produced a 584-tok outlier on real
 // data. Capping the tail at `overlap` keeps every emitted chunk ≤ target+overlap.
-function overlapSuffix(text, overlap, estimate) {
+function overlapSuffix(text: string, overlap: number, estimate: TokenEstimator): string {
   if (overlap <= 0) return '';
   const words = text.split(/\s+/).filter(Boolean);
-  const tail = [];
+  const tail: string[] = [];
   let tok = 0;
   for (let i = words.length - 1; i >= 0 && tok < overlap; i--) {
     tail.unshift(words[i]);
@@ -134,9 +145,9 @@ function overlapSuffix(text, overlap, estimate) {
 // is already ≤ target from explodeToUnits, so a window never overflows), then
 // prepend an overlap suffix from the previous window so context isn't severed
 // at a boundary. Result: each chunk ≤ target + overlap.
-function packWithOverlap(units, target, overlap, estimate) {
-  const windows = [];
-  let cur = [];
+function packWithOverlap(units: string[], target: number, overlap: number, estimate: TokenEstimator): string[] {
+  const windows: string[] = [];
+  let cur: string[] = [];
   let curTok = 0;
   for (const u of units) {
     const ut = estimate(u);
@@ -169,19 +180,17 @@ function packWithOverlap(units, target, overlap, estimate) {
  * chunking"), with `description` folded into chunk 0 when present. `tokens` is
  * the estimate of `embedText`, because that's the string measured against the
  * 512 / 8192 windows.
- *
- * @param {{title?:string, description?:string, body?:string}} parts
- * @param {{targetTokens?:number, overlapTokens?:number,
- *          estimateTokens?:(t:string)=>number}} [opts]
- * @returns {Array<{index:number, text:string, embedText:string, tokens:number}>}
  */
-export function chunkParts({ title = '', description = '', body = '' } = {}, opts = {}) {
+export function chunkParts(
+  { title = '', description = '', body = '' }: { title?: string; description?: string; body?: string } = {},
+  opts: ChunkOpts = {},
+): Chunk[] {
   const target = opts.targetTokens ?? DEFAULT_TARGET_TOKENS;
   const overlap = opts.overlapTokens ?? DEFAULT_OVERLAP_TOKENS;
   const estimate = opts.estimateTokens ?? estimateTokens;
 
   // Body → sections → (sub-split oversized sections) → ordered passages.
-  const passages = [];
+  const passages: string[] = [];
   for (const section of splitSections((body || '').trim())) {
     if (estimate(section) <= target) {
       passages.push(section);
@@ -202,18 +211,18 @@ export function chunkParts({ title = '', description = '', body = '' } = {}, opt
   });
 }
 
+export interface SplitResult {
+  nodeSha: string;
+  title: string;
+  chunks: Chunk[];
+}
+
 /**
  * Split one raw node (frontmatter + body) into title-prefixed, header-aware
  * chunks (#190). Thin wrapper: parse → chunk → stamp the content sha (the
  * re-chunk trigger for the write path).
- *
- * @param {string} content  full node content (frontmatter + body)
- * @param {{targetTokens?:number, overlapTokens?:number,
- *          estimateTokens?:(t:string)=>number}} [opts]
- * @returns {{nodeSha:string, title:string,
- *            chunks:Array<{index:number, text:string, embedText:string, tokens:number}>}}
  */
-export function splitMarkdown(content, opts = {}) {
+export function splitMarkdown(content: string, opts: ChunkOpts = {}): SplitResult {
   const { title, description, body } = parseNode(content);
   return {
     nodeSha: contentSha(content),

@@ -20,8 +20,8 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { assemblePipeline } from '../src/search/service.js';
-import { createRerankProvider } from '../src/search/providers/rerank.js';
+import { assemblePipeline } from '../src/search/service.ts';
+import { createRerankProvider } from '../src/search/providers/rerank.ts';
 import { scoreQuery, meanScores, percentile } from './metrics.js';
 import { resolveAgentToken } from './resolve-token.js';
 

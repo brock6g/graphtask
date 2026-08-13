@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   splitMarkdown, parseNode, contentSha, estimateTokens,
-} from '../src/search/chunking.js';
+} from '../src/search/chunking.ts';
 
 // Deterministic word-count tokenizer for the structural tests — keeps token
 // budgets exact so overlap/sub-split assertions don't depend on the char/4

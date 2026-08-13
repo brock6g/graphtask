@@ -12,8 +12,8 @@
 
 import { Router } from 'express';
 import pool from '../db.ts';
-import { SearchService } from '../search/service.js';
-import { configFromEnv, assertConfig } from '../search/config.js';
+import { SearchService } from '../search/service.ts';
+import { configFromEnv, assertConfig } from '../search/config.ts';
 import { compileFilter } from '../metaFilter.js';
 
 const router = Router({ mergeParams: true });

@@ -27,8 +27,8 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { resolveConnectionString, createPool } from '../src/db.ts';
-import { loadCorpus } from '../src/search/service.js';
-import { createEmbeddingProvider } from '../src/search/providers/embedding.js';
+import { loadCorpus } from '../src/search/service.ts';
+import { createEmbeddingProvider } from '../src/search/providers/embedding.ts';
 import { scoreQuery, meanScores } from './metrics.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

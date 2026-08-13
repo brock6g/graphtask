@@ -1,6 +1,6 @@
 // EmbeddingProvider adapters — Tier 1 dense leg's model backend (graph task
 // #194, P2.1; contract in #173 §10). The pipeline depends only on the
-// EmbeddingProvider PORT (types.js); this is the adapter the assembler injects
+// EmbeddingProvider PORT (types.ts); this is the adapter the assembler injects
 // from config. A `none` backend returns null so the dense stage stays off and
 // lexical still answers (graceful degradation, #173 §11).
 //
@@ -9,30 +9,45 @@
 // in-process dev path deferred to the P2.3 local track (transformers.js is not
 // a dependency yet), so selecting it fails loudly rather than silently no-op.
 
-import { authHeaders, postJson, l2normalize } from './http.js';
-import { createStaticEmbeddingProvider } from './staticEmbedding.js';
+import type { EmbeddingProvider } from '../types.ts';
+import { authHeaders, postJson, l2normalize } from './http.ts';
+import type { JsonFetch } from './http.ts';
+import { createStaticEmbeddingProvider } from './staticEmbedding.ts';
 
 const DEFAULT_BATCH = 64; // TEI caps server-side batch; keep requests bounded.
+
+export interface EmbeddingProviderConfig {
+  backend?: string;
+  url?: string;
+  model?: string;
+  dim?: number;
+  token?: string;
+  modalKey?: string;
+  modalSecret?: string;
+  batchSize?: number;
+  timeoutMs?: number;
+  retries?: number;
+  queryPrefix?: string;
+  staticDir?: string;
+}
+
+export interface EmbeddingProviderDeps {
+  fetchImpl?: JsonFetch;
+  transformers?: unknown;
+}
 
 // All HTTP-contract backends route to the same client; the value only changes
 // which auth header authHeaders() emits, driven by the configured credential.
 const HTTP_BACKENDS = new Set(['http', 'local', 'modal', 'api']);
 
-/**
- * @param {{backend?:string, url?:string, model?:string, dim?:number,
- *          token?:string, modalKey?:string, modalSecret?:string,
- *          batchSize?:number, timeoutMs?:number, retries?:number}} [cfg]
- * @param {{fetchImpl?:Function}} [deps]
- * @returns {import('../types.js').EmbeddingProvider | null}
- */
-export function createEmbeddingProvider(cfg = {}, deps = {}) {
+export function createEmbeddingProvider(cfg: EmbeddingProviderConfig = {}, deps: EmbeddingProviderDeps = {}): EmbeddingProvider | null {
   const backend = cfg.backend || 'none';
   if (backend === 'none') return null;
   if (HTTP_BACKENDS.has(backend)) return createHttpEmbeddingProvider(cfg, deps);
   if (backend === 'local-onnx') return createLocalOnnxProvider(cfg, deps);
   // In-process static-embedding-table backend (no model runtime at all —
   // tokenize + table lookup + mean pool). Cold-starts in <1s on the 1-core
-  // box where local-onnx takes tens of seconds; see staticEmbedding.js.
+  // box where local-onnx takes tens of seconds; see staticEmbedding.ts.
   if (backend === 'static') return createStaticEmbeddingProvider(cfg);
   throw new Error(`unknown embedding backend "${backend}"`);
 }
@@ -49,24 +64,44 @@ export function createEmbeddingProvider(cfg = {}, deps = {}) {
 // internally when asked, matching the provider contract.
 const DEFAULT_ONNX_MODEL = 'Xenova/bge-small-en-v1.5';
 
-function createLocalOnnxProvider(cfg, { transformers } = {}) {
+interface FeatureExtractor {
+  (texts: string[], opts: { pooling: string; normalize: boolean }): Promise<{ tolist(): unknown[][] }>;
+}
+
+interface TransformersLib {
+  pipeline(task: string, model: string): Promise<FeatureExtractor>;
+}
+
+function isTransformersLib(v: unknown): v is TransformersLib {
+  if (v === null || typeof v !== 'object') return false;
+  if (!('pipeline' in v)) return false;
+  return typeof v.pipeline === 'function';
+}
+
+function createLocalOnnxProvider(cfg: EmbeddingProviderConfig, { transformers }: EmbeddingProviderDeps = {}): EmbeddingProvider {
   const model = cfg.model || DEFAULT_ONNX_MODEL;
   const batchSize = cfg.batchSize ?? DEFAULT_BATCH;
-  let resolvedDim = cfg.dim ?? null;
-  let extractorPromise = null;
+  let resolvedDim: number | null = cfg.dim ?? null;
+  let extractorPromise: Promise<FeatureExtractor> | null = null;
 
-  async function getExtractor() {
+  async function getExtractor(): Promise<FeatureExtractor> {
     if (!extractorPromise) {
       extractorPromise = (async () => {
-        let lib = transformers; // injectable for tests
+        let lib = isTransformersLib(transformers) ? transformers : undefined; // injectable for tests
         if (!lib) {
           try {
-            lib = await import('@huggingface/transformers');
+            const mod: unknown = await import('@huggingface/transformers');
+            lib = isTransformersLib(mod) ? mod : undefined;
           } catch (err) {
             throw new Error(
               "embedding backend 'local-onnx' needs the optional '@huggingface/transformers' package — run: npm install @huggingface/transformers",
             );
           }
+        }
+        if (!lib) {
+          throw new Error(
+            "embedding backend 'local-onnx' needs the optional '@huggingface/transformers' package — run: npm install @huggingface/transformers",
+          );
         }
         return lib.pipeline('feature-extraction', model);
       })();
@@ -81,12 +116,15 @@ function createLocalOnnxProvider(cfg, { transformers } = {}) {
       if (!Array.isArray(texts)) throw new Error('embed(texts) expects an array of strings');
       if (texts.length === 0) return [];
       const extractor = await getExtractor();
-      const out = [];
+      const out: number[][] = [];
       for (let i = 0; i < texts.length; i += batchSize) {
         const batch = texts.slice(i, i + batchSize);
         const tensor = await extractor(batch, { pooling: 'mean', normalize: true });
         const rows = tensor.tolist(); // [batch][dim], already L2-normalized
-        for (const v of rows) out.push(v);
+        for (const v of rows) {
+          if (!Array.isArray(v)) throw new Error('embedding response rows must be arrays');
+          out.push(v.map(Number));
+        }
       }
       if (resolvedDim == null && out[0]) resolvedDim = out[0].length;
       return out;
@@ -94,17 +132,20 @@ function createLocalOnnxProvider(cfg, { transformers } = {}) {
   };
 }
 
-function createHttpEmbeddingProvider(cfg, { fetchImpl } = {}) {
+function createHttpEmbeddingProvider(cfg: EmbeddingProviderConfig, { fetchImpl }: EmbeddingProviderDeps = {}): EmbeddingProvider {
   const fetchFn = fetchImpl || globalThis.fetch;
   if (!cfg.url) throw new Error('http embedding provider requires a url (EMBEDDING_URL)');
   const url = cfg.url;
   const modelId = cfg.model || '';
   const headers = authHeaders(cfg);
   const batchSize = cfg.batchSize ?? DEFAULT_BATCH;
-  const opts = { timeoutMs: cfg.timeoutMs, retries: cfg.retries };
+  const opts = {
+    ...(cfg.timeoutMs !== undefined ? { timeoutMs: cfg.timeoutMs } : {}),
+    ...(cfg.retries !== undefined ? { retries: cfg.retries } : {}),
+  };
   // dim may be known from config up front, else learned from the first response
   // (and part of the index version — a change invalidates stored vectors).
-  let resolvedDim = cfg.dim ?? null;
+  let resolvedDim: number | null = cfg.dim ?? null;
 
   return {
     modelId,
@@ -112,22 +153,32 @@ function createHttpEmbeddingProvider(cfg, { fetchImpl } = {}) {
     async embed(texts) {
       if (!Array.isArray(texts)) throw new Error('embed(texts) expects an array of strings');
       if (texts.length === 0) return [];
-      const out = [];
+      const out: number[][] = [];
       for (let i = 0; i < texts.length; i += batchSize) {
         const batch = texts.slice(i, i + batchSize);
         const data = await postJson(fetchFn, url, { texts: batch, model: modelId }, headers, opts);
-        const embeddings = data && data.embeddings;
+        const payload = isRecord(data) ? data : {};
+        const embeddings = payload.embeddings;
         if (!Array.isArray(embeddings)) throw new Error('embedding response missing "embeddings" array');
         if (embeddings.length !== batch.length) {
           throw new Error(`embedding count mismatch: sent ${batch.length}, got ${embeddings.length}`);
         }
-        if (resolvedDim == null && Number.isInteger(data.dim)) resolvedDim = data.dim;
-        for (const vec of embeddings) out.push(l2normalize(vec));
+        if (resolvedDim == null && typeof payload.dim === 'number' && Number.isInteger(payload.dim)) {
+          resolvedDim = payload.dim;
+        }
+        for (const vec of embeddings) {
+          if (!Array.isArray(vec)) throw new Error('embedding response vectors must be arrays');
+          out.push(l2normalize(vec.map(Number)));
+        }
       }
       if (resolvedDim == null && out[0]) resolvedDim = out[0].length;
       return out;
     },
   };
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 
 export default { createEmbeddingProvider };

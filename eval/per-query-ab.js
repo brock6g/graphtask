@@ -1,9 +1,9 @@
 // E10: per-query paired A/B (rerank on/off) + sign test + qrel-subset splits.
 import fs from 'fs';
 import { resolveConnectionString, createPool } from '../src/db.ts';
-import { assemblePipeline, loadCorpus } from '../src/search/service.js';
-import { createEmbeddingProvider } from '../src/search/providers/embedding.js';
-import { createRerankProvider } from '../src/search/providers/rerank.js';
+import { assemblePipeline, loadCorpus } from '../src/search/service.ts';
+import { createEmbeddingProvider } from '../src/search/providers/embedding.ts';
+import { createRerankProvider } from '../src/search/providers/rerank.ts';
 import { scoreQuery } from './metrics.js';
 
 const dataset = JSON.parse(fs.readFileSync('./dataset-stocks.json', 'utf-8'));

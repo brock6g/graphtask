@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { SearchPipeline } from '../src/search/pipeline.js';
-import { assemblePipeline } from '../src/search/service.js';
-import { createLexicalRetriever } from '../src/search/retrievers/lexical.js';
-import { defaultConfig } from '../src/search/config.js';
+import { SearchPipeline } from '../src/search/pipeline.ts';
+import { assemblePipeline } from '../src/search/service.ts';
+import { createLexicalRetriever } from '../src/search/retrievers/lexical.ts';
+import { defaultConfig } from '../src/search/config.ts';
 import { lexicalSearch, bm25Search } from '../public/search-lexical.js';
 
 const CORPUS = [

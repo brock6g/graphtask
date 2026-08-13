@@ -1,8 +1,8 @@
 import app from './app.js';
 import pool, { applySchema } from './db.ts';
-import { configFromEnv } from './search/config.js';
-import { createEmbeddingProvider } from './search/providers/embedding.js';
-import { createChunkIndexer } from './search/indexer.js';
+import { configFromEnv } from './search/config.ts';
+import { createEmbeddingProvider } from './search/providers/embedding.ts';
+import { createChunkIndexer } from './search/indexer.ts';
 import { warmupDefaultService } from './routes/search.js';
 
 const PORT = Number(process.env.PORT) || 3000;

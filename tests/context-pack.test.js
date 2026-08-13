@@ -2,7 +2,7 @@
 // No DB, no model — exercises buildNeighborhood / buildAdjacency in-memory the
 // same way the route runs them live.
 import { describe, it, expect } from 'vitest';
-import { buildNeighborhood, buildAdjacency } from '../src/search/contextPack.js';
+import { buildNeighborhood, buildAdjacency } from '../src/search/contextPack.ts';
 
 // A small graph:  1 —rel— 2 —rel— 3 —rel— 4 ;  1 —rel— 5 ;  1 —dep— 6
 const EDGES = [

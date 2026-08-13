@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { defaultConfig, validateConfig, assertConfig, configFromEnv } from '../src/search/config.js';
+import { defaultConfig, validateConfig, assertConfig, configFromEnv } from '../src/search/config.ts';
 
 describe('defaultConfig', () => {
   it('is Tier-0 lexical, RRF k=60, topK 10, no model providers', () => {

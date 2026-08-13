@@ -11,6 +11,8 @@
 // pull document text from ctx.corpus (the same corpus every stage shares), so
 // reranking scores the real node text, not just the lexical snippet.
 
+import type { Candidate, Doc, Postprocessor, RerankProvider, SearchContext } from '../types.ts';
+
 const DEFAULT_TOP_M = 50; // rerank this many fused hits; the tail passes through
 // Cap doc text sent to the cross-encoder. 512 is the #198 sweet spot: sequence
 // length dominates latency (2000→512 chars ≈ 3-8× faster) and the title+lead
@@ -18,38 +20,42 @@ const DEFAULT_TOP_M = 50; // rerank this many fused hits; the tail passes throug
 // for corpora where the signal sits deep in long bodies.
 const DEFAULT_MAX_CHARS = 512;
 
-/**
- * @param {{provider:import('../types.js').RerankProvider, topM?:number, maxChars?:number,
- *          input?:'head'|'chunk'|'chunkdesc'}} opts
- *   input (#227) — what the cross-encoder reads per candidate:
- *     head      (default) title+description+body, truncated at maxChars — the
- *               doc HEAD; a match deep in a long node may be judged on text
- *               that lacks the evidence.
- *     chunk     title + the candidate's winning passage (dense max-pool chunk
- *               or lexical match window); falls back to description/body head
- *               when a candidate carries no snippet (e.g. graph-expanded).
- *     chunkdesc chunk mode with the description always included.
- *     auto      head when the whole doc fits within maxChars (truncation
- *               loses nothing), chunk when it would be cut — so short notes
- *               keep full context and long notes keep their evidence.
- * @returns {import('../types.js').Postprocessor}
- */
-export function createReranker({ provider, topM = DEFAULT_TOP_M, maxChars = DEFAULT_MAX_CHARS, input = 'head' } = {}) {
+export type RerankerInput = 'head' | 'chunk' | 'chunkdesc' | 'auto';
+
+export interface RerankerOpts {
+  provider?: RerankProvider;
+  topM?: number;
+  maxChars?: number;
+  /** input (#227) — what the cross-encoder reads per candidate:
+   *  head      (default) title+description+body, truncated at maxChars — the
+   *            doc HEAD; a match deep in a long node may be judged on text
+   *            that lacks the evidence.
+   *  chunk     title + the candidate's winning passage (dense max-pool chunk
+   *            or lexical match window); falls back to description/body head
+   *            when a candidate carries no snippet (e.g. graph-expanded).
+   *  chunkdesc chunk mode with the description always included.
+   *  auto      head when the whole doc fits within maxChars (truncation
+   *            loses nothing), chunk when it would be cut — so short notes
+   *            keep full context and long notes keep their evidence. */
+  input?: RerankerInput;
+}
+
+export function createReranker({ provider, topM = DEFAULT_TOP_M, maxChars = DEFAULT_MAX_CHARS, input = 'head' }: RerankerOpts = {}): Postprocessor {
   if (!provider) throw new Error('createReranker needs a RerankProvider');
   const mode = ['chunk', 'chunkdesc', 'auto'].includes(input) ? input : 'head';
 
   return {
     name: 'rerank',
-    async postprocess(query, candidates, ctx = {}) {
+    async postprocess(query: string, candidates: Candidate[], ctx: SearchContext = {}): Promise<Candidate[]> {
       if (!Array.isArray(candidates) || candidates.length === 0) return candidates;
 
       // taskId → document, from the shared corpus. Fall back to the
       // candidate's snippet, then empty, so a missing doc never throws.
-      const docById = new Map();
+      const docById = new Map<string, Doc>();
       for (const doc of ctx.corpus || []) docById.set(String(doc.id), doc);
-      const docTextFor = (c) => {
+      const docTextFor = (c: Candidate): string => {
         const doc = docById.get(String(c.taskId));
-        let t;
+        let t: string;
         if (!doc) {
           t = (c.snippet && c.snippet.text) || '';
         } else {

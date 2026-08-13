@@ -31,15 +31,47 @@
 // empty/garbage response) it returns the ORIGINAL query — rewriting is an
 // enhancement, never a gate, exactly like the rerank/expand postprocessors.
 
-import { postJson } from './providers/http.js';
+import { postJson } from './providers/http.ts';
+import type { JsonFetch } from './providers/http.ts';
 
 const DEFAULT_MAX_TOKENS = 120;
+
+export interface QueryRewriterConfig {
+  backend?: string;
+  map?: Record<string, unknown>;
+  model?: string;
+  token?: string;
+  maxTokens?: number;
+  timeoutMs?: number;
+  retries?: number;
+  provider?: string;
+  baseUrl?: string;
+}
+
+export interface QueryRewriterDeps {
+  fetchImpl?: JsonFetch;
+}
+
+export interface QueryRewriter {
+  rewrite(query: string): Promise<string>;
+}
+
+type QueryRewriteProviderName = 'anthropic' | 'groq';
+
+interface QueryRewriteWireAdapter {
+  url: string;
+  defaultModel: string;
+  tokenEnv: string;
+  headers: (token: string) => Record<string, string>;
+  payload: (model: string, maxTokens: number, q: string) => Record<string, unknown>;
+  parse: (data: unknown) => string | null;
+}
 
 // Wire-format adapters. The rewrite request is identical in spirit across hosts
 // (a system prompt + the user query, capped short); they differ only in URL,
 // auth header, where the system prompt goes, the token-cap field name, and how
 // the reply text is dug out. Keeping each provider as a tiny shape keeps
-// "switch provider = env change" true (mirrors providers/http.js §10).
+// "switch provider = env change" true (mirrors providers/http.ts §10).
 const PROVIDERS = {
   anthropic: {
     url: 'https://api.anthropic.com/v1/messages',
@@ -47,34 +79,39 @@ const PROVIDERS = {
     // with QUERY_REWRITE_MODEL.
     defaultModel: 'claude-haiku-4-5',
     tokenEnv: 'ANTHROPIC_API_KEY',
-    headers: (token) => ({
+    headers: (token: string) => ({
       'Content-Type': 'application/json',
       'x-api-key': token,
       'anthropic-version': '2023-06-01',
     }),
-    payload: (model, maxTokens, q) => ({
+    payload: (model: string, maxTokens: number, q: string) => ({
       model,
       max_tokens: maxTokens,
       system: SYSTEM_PROMPT,
       messages: [{ role: 'user', content: q }],
     }),
     // Messages API: content is a block array; pull the first text block.
-    parse: (data) => (Array.isArray(data?.content)
-      ? data.content.find((b) => b && b.type === 'text')?.text
-      : null),
+    parse: (data: unknown) => {
+      const content = isRecord(data) ? data.content : null;
+      if (!Array.isArray(content)) return null;
+      for (const b of content) {
+        if (isRecord(b) && b.type === 'text' && typeof b.text === 'string') return b.text;
+      }
+      return null;
+    },
   },
   groq: {
     url: 'https://api.groq.com/openai/v1/chat/completions',
     // 8b-instant is the fastest/cheapest Groq model and plenty for rewriting.
     defaultModel: 'llama-3.1-8b-instant',
     tokenEnv: 'GROQ_API_KEY',
-    headers: (token) => ({
+    headers: (token: string) => ({
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
     }),
     // OpenAI-compatible: system goes in the message list, and the cap is
     // max_completion_tokens (max_tokens is deprecated on Groq).
-    payload: (model, maxTokens, q) => ({
+    payload: (model: string, maxTokens: number, q: string) => ({
       model,
       max_completion_tokens: maxTokens,
       messages: [
@@ -82,9 +119,22 @@ const PROVIDERS = {
         { role: 'user', content: q },
       ],
     }),
-    parse: (data) => data?.choices?.[0]?.message?.content ?? null,
+    parse: (data: unknown) => {
+      const choices = isRecord(data) ? data.choices : null;
+      const first = Array.isArray(choices) && choices.length > 0 ? choices[0] : null;
+      const message = isRecord(first) ? first.message : null;
+      return isRecord(message) && typeof message.content === 'string' ? message.content : null;
+    },
   },
-};
+} satisfies Record<QueryRewriteProviderName, QueryRewriteWireAdapter>;
+
+function isRewriteProviderName(v: string): v is QueryRewriteProviderName {
+  return v === 'anthropic' || v === 'groq';
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
 
 // The rewrite prompt. Kept terse and example-led: expand the INTENT into the
 // search terms a keyword+vector index would match, and — critically — return
@@ -98,13 +148,7 @@ const SYSTEM_PROMPT = [
   'Keep it short: a phrase or comma-separated terms, not a sentence.',
 ].join('\n');
 
-/**
- * @param {{backend?:string, map?:Object, model?:string, token?:string,
- *          maxTokens?:number, timeoutMs?:number, retries?:number}} [cfg]
- * @param {{fetchImpl?:Function}} [deps]
- * @returns {{ rewrite(query:string):Promise<string> } | null}
- */
-export function createQueryRewriter(cfg = {}, deps = {}) {
+export function createQueryRewriter(cfg: QueryRewriterConfig = {}, deps: QueryRewriterDeps = {}): QueryRewriter | null {
   const backend = cfg.backend || 'none';
   if (backend === 'none') return null;
   if (backend === 'fixture') return createFixtureRewriter(cfg);
@@ -114,7 +158,7 @@ export function createQueryRewriter(cfg = {}, deps = {}) {
 
 // Deterministic map-based rewriter for eval + tests. Unknown queries pass
 // through unchanged, so a partial map only rewrites the queries it covers.
-function createFixtureRewriter(cfg) {
+function createFixtureRewriter(cfg: QueryRewriterConfig): QueryRewriter {
   const map = cfg.map || {};
   return {
     async rewrite(query) {
@@ -125,11 +169,11 @@ function createFixtureRewriter(cfg) {
   };
 }
 
-function createLlmRewriter(cfg, { fetchImpl } = {}) {
+function createLlmRewriter(cfg: QueryRewriterConfig, { fetchImpl }: QueryRewriterDeps = {}): QueryRewriter {
   const fetchFn = fetchImpl || globalThis.fetch;
   const providerName = cfg.provider || 'anthropic';
+  if (!isRewriteProviderName(providerName)) throw new Error(`unknown query-rewrite provider "${providerName}"`);
   const provider = PROVIDERS[providerName];
-  if (!provider) throw new Error(`unknown query-rewrite provider "${providerName}"`);
   const url = cfg.baseUrl || provider.url;
   const model = cfg.model || provider.defaultModel;
   const token = cfg.token || process.env[provider.tokenEnv];

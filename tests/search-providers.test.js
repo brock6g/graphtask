@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { createEmbeddingProvider } from '../src/search/providers/embedding.js';
-import { createRerankProvider } from '../src/search/providers/rerank.js';
-import { authHeaders, l2normalize } from '../src/search/providers/http.js';
-import { configFromEnv } from '../src/search/config.js';
+import { createEmbeddingProvider } from '../src/search/providers/embedding.ts';
+import { createRerankProvider } from '../src/search/providers/rerank.ts';
+import { authHeaders, l2normalize } from '../src/search/providers/http.ts';
+import { configFromEnv } from '../src/search/config.ts';
 
 // A fake fetch that records calls and returns scripted responses, so provider
 // tests never touch the network. Each response: { ok, status, json }.

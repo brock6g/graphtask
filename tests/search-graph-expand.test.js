@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { createGraphExpander } from '../src/search/postprocessors/graphExpand.js';
-import { configFromEnv, validateConfig } from '../src/search/config.js';
-import { assemblePipeline } from '../src/search/service.js';
+import { createGraphExpander } from '../src/search/postprocessors/graphExpand.ts';
+import { configFromEnv, validateConfig } from '../src/search/config.ts';
+import { assemblePipeline } from '../src/search/service.ts';
 
 // In-memory edge fixture (eval/test leg). A small graph:
 //   1—2—3   (a chain)   4—5 (a separate pair)   6 (isolated)

@@ -36,38 +36,52 @@
 // With neither available it returns the list unchanged (graceful, like every
 // stage — the pipeline still wraps postprocess() so a throw degrades too).
 
-import { makeCandidate } from '../types.js';
+import type { Pool } from 'pg';
+
+import { makeCandidate } from '../types.ts';
+import type { Candidate, Postprocessor, SearchContext, SearchEdge } from '../types.ts';
+import type { EdgeType } from '../../edgePurpose.ts';
 
 const DEFAULT_HOPS = 1;            // 1-hop neighbours by default; the cheap, high-precision layer
 const DEFAULT_MAX_PER_SEED = 5;    // cap each seed's fan-out so a hub node can't flood the list
 const DEFAULT_MAX_ADDED = 50;      // overall cap on appended nodes
 
-/**
- * @param {{
- *   pool?: Object,            // pg pool for the route path (edges via SQL)
- *   hops?: number,            // BFS depth from each seed (default 1)
- *   maxAddedPerSeed?: number, // per-seed fan-out cap (default 5)
- *   maxAdded?: number,        // total appended-node cap (default 50)
- *   edgeTypes?: string[]|null,// restrict to these edge types; null = all (dependency + related)
- *   mode?: 'append'|'fusion'  // #231/E10: how expanded nodes enter the list.
- *     append (default) — strictly below the fused floor (#197's precision
- *       guard). PROVEN structurally invisible on large graphs: with the bm25
- *       leg the fused list runs 45-80 deep, so appended nodes sit past both
- *       topK and the reranker's topM window.
- *     fusion — expansion becomes a third leg: each neighbour is scored by its
- *       SEED MASS (Σ 1/(60+seedRank) over adjacent seeds — seed strength ×
- *       edge multiplicity, the #231 minimal-PPR idea), then RRF-merged with
- *       the fused order so neighbours COMPETE for positions instead of
- *       queueing behind them. The precision guard becomes statistical (RRF
- *       discounts deep ranks) instead of absolute.
- *       MEASURED (E10, 2026-06-12): fusion LOST on all three labeled real
- *       graphs (stock r@20 −0.070, iOS −0.129, TIL −0.022 vs no expansion) —
- *       edge-neighbours of retrieved nodes are mostly topical, not
- *       query-relevant, and equal-citizen RRF promotes them over real hits.
- *       Kept behind the flag as the experiment's paper trail; do not enable.
- * }} opts
- * @returns {import('../types.js').Postprocessor}
- */
+export interface GraphExpanderOpts {
+  /** pg pool for the route path (edges via SQL) */
+  pool?: Pool;
+  /** BFS depth from each seed (default 1) */
+  hops?: number;
+  /** per-seed fan-out cap (default 5) */
+  maxAddedPerSeed?: number;
+  /** total appended-node cap (default 50) */
+  maxAdded?: number;
+  /** restrict to these edge types; null = all (dependency + related) */
+  edgeTypes?: readonly EdgeType[] | null;
+  /** #231/E10: how expanded nodes enter the list.
+   *  append (default) — strictly below the fused floor (#197's precision
+   *    guard). PROVEN structurally invisible on large graphs: with the bm25
+   *    leg the fused list runs 45-80 deep, so appended nodes sit past both
+   *    topK and the reranker's topM window.
+   *  fusion — expansion becomes a third leg: each neighbour is scored by its
+   *    SEED MASS (Σ 1/(60+seedRank) over adjacent seeds — seed strength ×
+   *    edge multiplicity, the #231 minimal-PPR idea), then RRF-merged with
+   *    the fused order so neighbours COMPETE for positions instead of
+   *    queueing behind them. The precision guard becomes statistical (RRF
+   *    discounts deep ranks) instead of absolute.
+   *    MEASURED (E10, 2026-06-12): fusion LOST on all three labeled real
+   *    graphs (stock r@20 −0.070, iOS −0.129, TIL −0.022 vs no expansion) —
+   *    edge-neighbours of retrieved nodes are mostly topical, not
+   *    query-relevant, and equal-citizen RRF promotes them over real hits.
+   *    Kept behind the flag as the experiment's paper trail; do not enable. */
+  mode?: 'append' | 'fusion';
+}
+
+interface AddedNode {
+  id: number | string;
+  hop: number;
+  via: number | string;
+}
+
 export function createGraphExpander({
   pool,
   hops = DEFAULT_HOPS,
@@ -75,17 +89,17 @@ export function createGraphExpander({
   maxAdded = DEFAULT_MAX_ADDED,
   edgeTypes = null,
   mode = 'append',
-} = {}) {
+}: GraphExpanderOpts = {}): Postprocessor {
   // Pull edge rows for the searched graph(s). Scoped either way — the SQL leg
   // by WHERE graph_id (one id or, for cross-graph search, the accessible set;
   // edges only ever connect same-graph nodes, so traversal can't hop between
   // graphs), the in-memory leg because the caller only ever hands us the
   // relevant edges. Returns null when no edge source exists (→ no-op).
-  async function resolveEdges(ctx) {
+  async function resolveEdges(ctx: SearchContext): Promise<SearchEdge[] | null> {
     if (Array.isArray(ctx.edges)) return ctx.edges;
     const scope = ctx.gids && ctx.gids.length ? ctx.gids : ctx.gid;
     if (pool && scope) {
-      const { rows } = await pool.query(
+      const { rows } = await pool.query<{ source_id: number; target_id: number; type: EdgeType }>(
         'SELECT source_id, target_id, type FROM edges WHERE graph_id = ANY($1)',
         [Array.isArray(scope) ? scope : [scope]],
       );
@@ -96,7 +110,7 @@ export function createGraphExpander({
 
   return {
     name: 'graphExpand',
-    async postprocess(query, candidates, ctx = {}) {
+    async postprocess(query: string, candidates: Candidate[], ctx: SearchContext = {}): Promise<Candidate[]> {
       if (!Array.isArray(candidates) || candidates.length === 0) return candidates;
       if (!(hops >= 1) || !(maxAdded >= 1) || !(maxAddedPerSeed >= 1)) return candidates;
 
@@ -106,11 +120,11 @@ export function createGraphExpander({
       // Build an undirected adjacency map keyed by String(id). `orig` keeps the
       // original id value (number in PG / fixtures) so appended candidates carry
       // the same taskId type the rest of the pipeline uses.
-      const adj = new Map();
-      const orig = new Map();
-      const link = (a, b) => {
+      const adj = new Map<string, Set<string>>();
+      const orig = new Map<string, number | string>();
+      const link = (a: string, b: string) => {
         if (!adj.has(a)) adj.set(a, new Set());
-        adj.get(a).add(b);
+        adj.get(a)?.add(b);
       };
       for (const e of edges) {
         const sv = e.source ?? e.source_id;
@@ -128,8 +142,8 @@ export function createGraphExpander({
 
       const seedIds = candidates.map((c) => String(c.taskId));
       const present = new Set(seedIds); // never re-add a node already in the list
-      const addedSet = new Set();
-      const added = [];
+      const addedSet = new Set<string>();
+      const added: AddedNode[] = [];
 
       // BFS seed-by-seed in fused-rank order: the strongest seeds contribute
       // their neighbours first, so when the total cap bites it drops the
@@ -140,7 +154,7 @@ export function createGraphExpander({
         const visited = new Set([seed]); // traversal-visited (≠ output-added): we
         let frontier = [seed];           // walk THROUGH present nodes for multi-hop
         for (let hop = 1; hop <= hops && perSeed < maxAddedPerSeed && added.length < maxAdded; hop++) {
-          const next = [];
+          const next: string[] = [];
           for (const node of frontier) {
             for (const nb of adj.get(node) || []) {
               if (visited.has(nb)) continue;
@@ -167,7 +181,7 @@ export function createGraphExpander({
         // contributes 1/(K + its rank + 1) — strong seeds and multi-edged
         // neighbours both raise it. A multi-hop discovery with no direct seed
         // edge falls back to its discovery seed's term, discounted by hop.
-        const massOf = (a) => {
+        const massOf = (a: AddedNode): number => {
           let mass = 0;
           for (const s of adj.get(String(a.id)) || []) {
             const r = seedRank.get(s);

@@ -1,9 +1,9 @@
 // #231 experiment 5: where do expansion-added candidates land?
 import fs from 'fs';
 import { resolveConnectionString, createPool } from '../src/db.ts';
-import { assemblePipeline, loadCorpus } from '../src/search/service.js';
-import { createEmbeddingProvider } from '../src/search/providers/embedding.js';
-import { createRerankProvider } from '../src/search/providers/rerank.js';
+import { assemblePipeline, loadCorpus } from '../src/search/service.ts';
+import { createEmbeddingProvider } from '../src/search/providers/embedding.ts';
+import { createRerankProvider } from '../src/search/providers/rerank.ts';
 
 const DATASET = process.env.EVAL_DATASET || 'eval/dataset-stocks.json';
 const dataset = JSON.parse(fs.readFileSync(DATASET, 'utf-8'));

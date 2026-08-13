@@ -10,14 +10,14 @@ import {
   applyDefaults,
   parseMarkdown,
   isIsoDatetime,
-} from '../src/markdown.js';
+} from '../src/markdown.ts';
 // Import the derivation helpers from the PURE module (no db.js) so this static
 // import doesn't create the DB pool before beforeAll sets DATABASE_URL.
 import {
   resolveEdgeKind,
   purposeToType,
   EDGE_PURPOSES,
-} from '../src/edgePurpose.js';
+} from '../src/edgePurpose.ts';
 
 let app;
 let pool;

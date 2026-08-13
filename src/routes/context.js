@@ -17,9 +17,9 @@
 
 import { Router } from 'express';
 import pool from '../db.ts';
-import { parseMarkdown } from '../markdown.js';
-import { EDGE_TYPES } from '../search/types.js';
-import { buildNeighborhood } from '../search/contextPack.js';
+import { parseMarkdown } from '../markdown.ts';
+import { EDGE_TYPES } from '../search/types.ts';
+import { buildNeighborhood } from '../search/contextPack.ts';
 import { serviceForRequest } from './search.js';
 import { compileFilter } from '../metaFilter.js';
 

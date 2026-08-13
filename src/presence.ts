@@ -13,7 +13,7 @@
 // ACTIVE_WINDOW_MS, broadcasting an `idle` event so other viewers can fade
 // the avatar. The next announce/touch flips them back and emits `active`.
 
-import type { WriterType } from './writerType.js';
+import type { WriterType } from './writerType.ts';
 
 export const IDLE_TTL_MS = 30 * 60 * 1000;
 export const REAPER_INTERVAL_MS = 60 * 1000;

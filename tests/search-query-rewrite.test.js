@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { createQueryRewriter } from '../src/search/queryRewrite.js';
-import { SearchService } from '../src/search/service.js';
-import { validateConfig, configFromEnv } from '../src/search/config.js';
+import { createQueryRewriter } from '../src/search/queryRewrite.ts';
+import { SearchService } from '../src/search/service.ts';
+import { validateConfig, configFromEnv } from '../src/search/config.ts';
 
 // A fake fetch returning a scripted Anthropic Messages response.
 function fakeFetch(responder) {

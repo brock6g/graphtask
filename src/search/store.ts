@@ -1,8 +1,8 @@
 // Chunk store — the pgvector production half of the dense retriever (graph
 // task #190, P2.2). The WRITE path: one node → many title-prefixed passages
-// (src/search/chunking.js) → embedded rows in `task_chunks`. The QUERY path:
+// (src/search/chunking.ts) → embedded rows in `task_chunks`. The QUERY path:
 // ANN over those rows, scoped to a graph. Both live here so the indexer
-// (indexer.js) and the retriever (retrievers/dense.js) share one set of SQL.
+// (indexer.ts) and the retriever (retrievers/dense.ts) share one set of SQL.
 //
 // Re-embed discipline (#190): `content_sha` (sha256 of the whole node content)
 // is the re-chunk trigger — an unchanged node skips embedding entirely.
@@ -15,17 +15,22 @@
 // Postgres) `chunkStoreAvailable` is false and callers fall back to the
 // in-memory dense leg — search still answers (#173 §11).
 
-import { splitMarkdown, contentSha } from './chunking.js';
+import type { Pool, PoolClient } from 'pg';
+
+import { errorMessage } from '../errors.ts';
+import type { EmbeddingProvider } from './types.ts';
+import { splitMarkdown, contentSha } from './chunking.ts';
+import type { Chunk } from './chunking.ts';
 
 // pgvector renders/accepts vectors as '[v1,v2,...]' text literals.
-export function vectorLiteral(vec) {
+export function vectorLiteral(vec: number[]): string {
   return '[' + vec.join(',') + ']';
 }
 
 /** Is the pgvector-backed store present? (The schema.sql migration is guarded
  *  on the extension, so on a Postgres without pgvector the table won't exist.) */
-export async function chunkStoreAvailable(pool) {
-  const { rows } = await pool.query("SELECT to_regclass('task_chunks') AS t");
+export async function chunkStoreAvailable(pool: Pool): Promise<boolean> {
+  const { rows } = await pool.query<{ t: string | null }>("SELECT to_regclass('task_chunks') AS t");
   return rows[0].t != null;
 }
 
@@ -38,18 +43,17 @@ export async function chunkStoreAvailable(pool) {
  * rows are deleted (cheap — the backfill re-embeds) instead of being kept in a
  * foreign vector space.
  *
- * @param {Object} pool
- * @param {{modelId:string, dim:number}} provider an EmbeddingProvider whose
- *   dim is already resolved (callers probe-embed first; see indexer.start)
+ * @param provider an EmbeddingProvider whose dim is already resolved
+ *   (callers probe-embed first; see indexer.start)
  */
-export async function ensureStoreVersion(pool, provider) {
+export async function ensureStoreVersion(pool: Pool, provider: EmbeddingProvider): Promise<{ resized: boolean; purged: boolean }> {
   const dim = provider.dim;
-  if (!Number.isInteger(dim) || dim < 1) {
+  if (typeof dim !== 'number' || !Number.isInteger(dim) || dim < 1) {
     throw new Error(`ensureStoreVersion needs a resolved provider dim (got ${dim})`);
   }
 
   // For pgvector types atttypmod IS the dimension (no header offset).
-  const { rows } = await pool.query(
+  const { rows } = await pool.query<{ dim: number | null }>(
     `SELECT atttypmod AS dim FROM pg_attribute
       WHERE attrelid = 'task_chunks'::regclass AND attname = 'embedding'`,
   );
@@ -83,8 +87,13 @@ export async function ensureStoreVersion(pool, provider) {
   const purged = await pool.query('DELETE FROM task_chunks WHERE embedding_model <> $1', [
     provider.modelId,
   ]);
-  return { resized: false, purged: purged.rowCount > 0 };
+  return { resized: false, purged: (purged.rowCount ?? 0) > 0 };
 }
+
+type PrepareResult =
+  | { status: 'gone' }
+  | { status: 'skipped' }
+  | { status: 'needs-embed'; graphId: string; sha: string; chunks: Chunk[] };
 
 /**
  * Read a task and decide what (re)indexing it needs: 'gone' (deleted),
@@ -92,18 +101,19 @@ export async function ensureStoreVersion(pool, provider) {
  * graph id, sha, and freshly split chunks ready to embed. The SHA-skip read
  * that makes redundant wakeups cheap lives here so both the single and batched
  * write paths share it.
- *
- * @returns {Promise<{status:'gone'|'skipped'} | {status:'needs-embed', graphId:string, sha:string, chunks:Array}>}
  */
-async function prepareTask(pool, provider, taskId) {
-  const taskRes = await pool.query('SELECT id, graph_id, content FROM tasks WHERE id = $1', [taskId]);
+async function prepareTask(pool: Pool, provider: EmbeddingProvider, taskId: number): Promise<PrepareResult> {
+  const taskRes = await pool.query<{ id: number; graph_id: string; content: string }>(
+    'SELECT id, graph_id, content FROM tasks WHERE id = $1',
+    [taskId],
+  );
   // Deleted between event and processing — the FK CASCADE already cleaned its
   // chunks; nothing to do.
   if (taskRes.rows.length === 0) return { status: 'gone' };
   const { graph_id: graphId, content } = taskRes.rows[0];
 
   const sha = contentSha(content || '');
-  const cur = await pool.query(
+  const cur = await pool.query<{ content_sha: string; embedding_model: string }>(
     'SELECT content_sha, embedding_model FROM task_chunks WHERE task_id = $1 LIMIT 1',
     [taskId],
   );
@@ -126,7 +136,15 @@ async function prepareTask(pool, provider, taskId) {
  * the swap is atomic. Isolated per task so a batched pass can't let one task's
  * write failure roll back its siblings.
  */
-async function writeChunks(pool, taskId, graphId, sha, modelId, chunks, vectors) {
+async function writeChunks(
+  pool: Pool,
+  taskId: number,
+  graphId: string,
+  sha: string,
+  modelId: string,
+  chunks: Chunk[],
+  vectors: number[][],
+): Promise<void> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -148,13 +166,22 @@ async function writeChunks(pool, taskId, graphId, sha, modelId, chunks, vectors)
   }
 }
 
+export type SyncTaskResult =
+  | { status: 'skipped' | 'indexed' | 'gone'; chunks?: number }
+  | { status: 'failed'; error: string };
+
+export interface SyncTaskOutcome {
+  id: number;
+  status: 'skipped' | 'indexed' | 'gone' | 'failed';
+  chunks?: number;
+  error?: string;
+}
+
 /**
  * (Re-)index one task: SHA-skip → chunk → embed → delete+reinsert. Embedding
  * runs OUTSIDE the transaction (it's the slow, IO/CPU step); the swap is atomic.
- *
- * @returns {Promise<{status:'skipped'|'indexed'|'gone', chunks?:number}>}
  */
-export async function syncTask(pool, provider, taskId) {
+export async function syncTask(pool: Pool, provider: EmbeddingProvider, taskId: number): Promise<SyncTaskResult> {
   const prep = await prepareTask(pool, provider, taskId);
   if (prep.status !== 'needs-embed') return { status: prep.status };
 
@@ -177,10 +204,8 @@ export async function syncTask(pool, provider, taskId) {
  * Failure-isolated to preserve the single-task guarantees: if the shared embed
  * throws (one poison text), it falls back to per-task syncTask so one bad task
  * can't sink the batch; a write that fails affects only its own task.
- *
- * @returns {Promise<Array<{id:number, status:'indexed'|'skipped'|'gone'|'failed', chunks?:number, error?:string}>>}
  */
-export async function syncTasks(pool, provider, taskIds) {
+export async function syncTasks(pool: Pool, provider: EmbeddingProvider, taskIds: number[]): Promise<SyncTaskOutcome[]> {
   const ids = [...new Set((taskIds || []).map(Number).filter(Number.isInteger))];
   if (ids.length === 0) return [];
   // One task is just syncTask — no benefit to batching, and it keeps the
@@ -189,19 +214,19 @@ export async function syncTasks(pool, provider, taskIds) {
     try {
       return [{ id: ids[0], ...(await syncTask(pool, provider, ids[0])) }];
     } catch (err) {
-      return [{ id: ids[0], status: 'failed', error: err.message }];
+      return [{ id: ids[0], status: 'failed', error: errorMessage(err) }];
     }
   }
 
   // Prepare every task (fetch + SHA-skip + split); collect those needing embed.
-  const results = [];
-  const pending = []; // { taskId, graphId, sha, chunks }
+  const results: SyncTaskOutcome[] = [];
+  const pending: Array<{ taskId: number; graphId: string; sha: string; chunks: Chunk[] }> = [];
   for (const id of ids) {
-    let prep;
+    let prep: PrepareResult;
     try {
       prep = await prepareTask(pool, provider, id);
     } catch (err) {
-      results.push({ id, status: 'failed', error: err.message });
+      results.push({ id, status: 'failed', error: errorMessage(err) });
       continue;
     }
     if (prep.status !== 'needs-embed') {
@@ -214,7 +239,7 @@ export async function syncTasks(pool, provider, taskIds) {
 
   // ONE embed across every pending task's chunks; provenance is the flat order.
   const flatTexts = pending.flatMap((p) => p.chunks.map((c) => c.embedText));
-  let flatVectors;
+  let flatVectors: number[][];
   try {
     flatVectors = await provider.embed(flatTexts);
     if (flatVectors.length !== flatTexts.length) {
@@ -227,7 +252,7 @@ export async function syncTasks(pool, provider, taskIds) {
       try {
         results.push({ id: p.taskId, ...(await syncTask(pool, provider, p.taskId)) });
       } catch (e) {
-        results.push({ id: p.taskId, status: 'failed', error: e.message });
+        results.push({ id: p.taskId, status: 'failed', error: errorMessage(e) });
       }
     }
     return results;
@@ -242,10 +267,16 @@ export async function syncTasks(pool, provider, taskIds) {
       await writeChunks(pool, p.taskId, p.graphId, p.sha, provider.modelId, p.chunks, vectors);
       results.push({ id: p.taskId, status: 'indexed', chunks: p.chunks.length });
     } catch (err) {
-      results.push({ id: p.taskId, status: 'failed', error: err.message });
+      results.push({ id: p.taskId, status: 'failed', error: errorMessage(err) });
     }
   }
   return results;
+}
+
+export interface SyncAllResult {
+  indexed: number;
+  skipped: number;
+  failed: number;
 }
 
 /**
@@ -253,17 +284,19 @@ export async function syncTasks(pool, provider, taskIds) {
  * reindex it — the boot backfill and the catch-up after downtime. Serial on
  * purpose: embedding is the bottleneck and (for local-onnx) CPU-bound in this
  * very process; fanning out would just contend with request handling.
- *
- * @returns {Promise<{indexed:number, skipped:number, failed:number}>}
  */
-export async function syncAll(pool, provider, { log = () => {} } = {}) {
-  const tasks = await pool.query('SELECT id, content FROM tasks ORDER BY id');
-  const chunkMeta = await pool.query(
+export async function syncAll(
+  pool: Pool,
+  provider: EmbeddingProvider,
+  { log = () => {} }: { log?: (msg: string) => void } = {},
+): Promise<SyncAllResult> {
+  const tasks = await pool.query<{ id: number; content: string }>('SELECT id, content FROM tasks ORDER BY id');
+  const chunkMeta = await pool.query<{ task_id: number; content_sha: string; embedding_model: string }>(
     'SELECT DISTINCT ON (task_id) task_id, content_sha, embedding_model FROM task_chunks',
   );
   const current = new Map(chunkMeta.rows.map((r) => [r.task_id, r]));
 
-  const out = { indexed: 0, skipped: 0, failed: 0 };
+  const out: SyncAllResult = { indexed: 0, skipped: 0, failed: 0 };
   for (const t of tasks.rows) {
     const cur = current.get(t.id);
     if (cur && cur.content_sha === contentSha(t.content || '') && cur.embedding_model === provider.modelId) {
@@ -276,7 +309,7 @@ export async function syncAll(pool, provider, { log = () => {} } = {}) {
       else out.skipped++;
     } catch (err) {
       out.failed++;
-      log(`task ${t.id} failed: ${err.message}`);
+      log(`task ${t.id} failed: ${errorMessage(err)}`);
     }
   }
   return out;
@@ -287,7 +320,20 @@ export async function syncAll(pool, provider, { log = () => {} } = {}) {
 // (graph_id scope, later cross-graph ownership) discards most neighbors —
 // #173 §4's access-control caveat. Older pgvector lacks the GUC; remembered
 // per process after the first failed SET so every later query skips the retry.
-let iterativeScanSupported = null;
+let iterativeScanSupported: boolean | null = null;
+
+export interface AnnSearchOpts {
+  vector: number[];
+  gid: string | readonly string[];
+  modelId: string;
+  limit?: number;
+}
+
+export interface AnnRow {
+  task_id: number;
+  chunk_text: string;
+  distance: number;
+}
 
 /**
  * ANN query: nearest chunks to `vector` within one model space, scoped to one
@@ -295,11 +341,8 @@ let iterativeScanSupported = null;
  * graphs" search (#172/#173). The ANY filter + iterative_scan together are
  * what keep the ownership WHERE from starving ANN results.
  * Returns rows ordered nearest-first: { task_id, chunk_text, distance }.
- *
- * @param {Object} pool
- * @param {{vector:number[], gid:string|string[], modelId:string, limit?:number}} opts
  */
-export async function annSearchChunks(pool, { vector, gid, modelId, limit = 50 }) {
+export async function annSearchChunks(pool: Pool, { vector, gid, modelId, limit = 50 }: AnnSearchOpts): Promise<AnnRow[]> {
   const gids = Array.isArray(gid) ? gid : [gid];
   const client = await pool.connect();
   try {
@@ -314,7 +357,7 @@ export async function annSearchChunks(pool, { vector, gid, modelId, limit = 50 }
         await client.query('BEGIN');
       }
     }
-    const { rows } = await client.query(
+    const { rows } = await client.query<AnnRow>(
       `SELECT task_id, chunk_text, embedding <=> $1::halfvec AS distance
          FROM task_chunks
         WHERE graph_id = ANY($2) AND embedding_model = $3 AND embedding IS NOT NULL
@@ -325,7 +368,7 @@ export async function annSearchChunks(pool, { vector, gid, modelId, limit = 50 }
     await client.query('COMMIT');
     return rows;
   } catch (err) {
-    try { await client.query('ROLLBACK'); } catch {}
+    try { await client.query('ROLLBACK'); } catch { /* connection already dead */ }
     throw err;
   } finally {
     client.release();

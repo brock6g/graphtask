@@ -7,7 +7,7 @@
 // — against the dataset's qrels, and prints per-metric means + the delta.
 //
 // The `on` arm feeds the rewrite straight to search(), which is exactly what a
-// live LLM rewriter (src/search/queryRewrite.js, backend 'llm') would produce —
+// live LLM rewriter (src/search/queryRewrite.ts, backend 'llm') would produce —
 // so this isolates "does retrieving with a good rewrite help?" from "can the
 // LLM produce a good rewrite?" (a separate question). Run on BOTH the
 // reasoning-gap set (where the gain should show) and the direct sample (a
@@ -21,7 +21,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { resolveConnectionString, createPool } from '../src/db.ts';
-import { SearchService } from '../src/search/service.js';
+import { SearchService } from '../src/search/service.ts';
 import { scoreQuery, meanScores } from './metrics.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

@@ -7,7 +7,7 @@
 
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import { getTestPool, TEST_URL } from './setup.js';
-import { contentSha } from '../src/search/chunking.js';
+import { contentSha } from '../src/search/chunking.ts';
 import {
   chunkStoreAvailable,
   ensureStoreVersion,
@@ -15,10 +15,10 @@ import {
   syncTasks,
   syncAll,
   annSearchChunks,
-} from '../src/search/store.js';
-import { createStoreDenseRetriever } from '../src/search/retrievers/dense.js';
-import { createChunkIndexer } from '../src/search/indexer.js';
-import { SearchService } from '../src/search/service.js';
+} from '../src/search/store.ts';
+import { createStoreDenseRetriever } from '../src/search/retrievers/dense.ts';
+import { createChunkIndexer } from '../src/search/indexer.ts';
+import { SearchService } from '../src/search/service.ts';
 
 let pool;
 

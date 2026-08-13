@@ -21,7 +21,7 @@
 import fs from 'fs';
 import path from 'path';
 import { resolveConnectionString, createPool } from '../src/db.ts';
-import { SearchService } from '../src/search/service.js';
+import { SearchService } from '../src/search/service.ts';
 import { scoreQuery, meanScores } from './metrics.js';
 
 const KS = [1, 5, 10, 20];

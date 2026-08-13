@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { createReranker } from '../src/search/postprocessors/rerank.js';
-import { createRerankProvider } from '../src/search/providers/rerank.js';
-import { configFromEnv } from '../src/search/config.js';
-import { assemblePipeline } from '../src/search/service.js';
+import { createReranker } from '../src/search/postprocessors/rerank.ts';
+import { createRerankProvider } from '../src/search/providers/rerank.ts';
+import { configFromEnv } from '../src/search/config.ts';
+import { assemblePipeline } from '../src/search/service.ts';
 
 // A provider that scores by a fixed map so the reorder is deterministic.
 function fakeProvider(scoreByDoc) {

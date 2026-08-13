@@ -28,7 +28,7 @@ import fs from 'fs';
 import path from 'path';
 import { pipeline } from 'stream/promises';
 import { fileURLToPath } from 'url';
-import { buildGtse } from '../src/search/providers/staticEmbedding.js';
+import { buildGtse } from '../src/search/providers/staticEmbedding.ts';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const HF_MODEL = 'sentence-transformers/static-retrieval-mrl-en-v1';

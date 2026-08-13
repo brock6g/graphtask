@@ -21,9 +21,12 @@
 //      Node-seeded entry has no relevance signal (relevance all 0), so it
 //      degenerates to proximity BFS regardless of alpha — expected (#458).
 
+import type { SearchEdge } from './types.ts';
+import type { EdgeType } from '../edgePurpose.ts';
+
 const K = 60; // RRF constant — same as the retriever fusion leg
 
-function minmax(values) {
+function minmax(values: number[]): number[] {
   if (values.length === 0) return [];
   let mn = Infinity;
   let mx = -Infinity;
@@ -41,11 +44,11 @@ function minmax(values) {
  * map shape ({source,target,type}); ids are normalized to Number so seeds
  * (numbers) and edge endpoints compare cleanly. Returns { adj: Map<id,Set<id>> }.
  */
-export function buildAdjacency(edges, edgeTypes = null) {
-  const adj = new Map();
-  const link = (a, b) => {
+export function buildAdjacency(edges: SearchEdge[], edgeTypes: readonly EdgeType[] | null = null): Map<number, Set<number>> {
+  const adj = new Map<number, Set<number>>();
+  const link = (a: number, b: number) => {
     if (!adj.has(a)) adj.set(a, new Set());
-    adj.get(a).add(b);
+    adj.get(a)?.add(b);
   };
   for (const e of edges || []) {
     const sv = e.source ?? e.source_id;
@@ -61,21 +64,41 @@ export function buildAdjacency(edges, edgeTypes = null) {
   return adj;
 }
 
+export interface NeighborhoodOptions {
+  /** entry node ids (already resolved) */
+  seeds?: number[];
+  /** edge rows ({source_id,target_id,type} or {source,target,type}) */
+  edges?: SearchEdge[];
+  /** null = all types; default ['related'] is applied by the route */
+  edgeTypes?: readonly EdgeType[] | null;
+  /** BFS depth (default 2) */
+  hops?: number;
+  /** node budget (default 25) */
+  maxNodes?: number;
+  /** id → 0-based search rank (query path); empty/absent on node path */
+  relevanceRank?: Map<number, number>;
+  /** proximity weight in [0,1]; 1 = pure BFS (default 0.5) */
+  alpha?: number;
+}
+
+export interface InducedEdge {
+  source: number;
+  target: number;
+  type: EdgeType;
+}
+
+export interface NeighborhoodResult {
+  /** seeds-first then by selection score */
+  ids: number[];
+  dist: Map<number, number>;
+  /** the induced subgraph (both endpoints in `ids`, of the traversed edgeTypes) */
+  edges: InducedEdge[];
+  truncated: boolean;
+  reachable: number;
+}
+
 /**
  * Pure neighborhood selection. See file header for the algorithm.
- *
- * @param {{
- *   seeds: number[],                 // entry node ids (already resolved)
- *   edges: Array<Object>,            // edge rows ({source_id,target_id,type} or {source,target,type})
- *   edgeTypes?: string[]|null,       // null = all types; default ['related'] is applied by the route
- *   hops?: number,                   // BFS depth (default 2)
- *   maxNodes?: number,               // node budget (default 25)
- *   relevanceRank?: Map<number,number>, // id → 0-based search rank (query path); empty/absent on node path
- *   alpha?: number,                  // proximity weight in [0,1]; 1 = pure BFS (default 0.5)
- * }} opts
- * @returns {{ ids:number[], dist:Map<number,number>, edges:Array<{source:number,target:number,type:string}>, truncated:boolean, reachable:number }}
- *   `ids` ordered seeds-first then by selection score; `edges` are the induced
- *   subgraph (both endpoints in `ids`, of the traversed edgeTypes).
  */
 export function buildNeighborhood({
   seeds = [],
@@ -85,15 +108,15 @@ export function buildNeighborhood({
   maxNodes = 25,
   relevanceRank = new Map(),
   alpha = 0.5,
-} = {}) {
+}: NeighborhoodOptions = {}): NeighborhoodResult {
   const seedIds = [...new Set(seeds.map(Number).filter(Number.isFinite))];
   const adj = buildAdjacency(edges, edgeTypes);
 
   // Multi-source BFS — every seed starts at dist 0 in one frontier so dist(n)
   // is the min hop count from ANY seed (not per-seed). Walk THROUGH already-seen
   // nodes for multi-hop reach, but record each node's first (smallest) dist.
-  const dist = new Map();
-  let frontier = [];
+  const dist = new Map<number, number>();
+  let frontier: number[] = [];
   for (const s of seedIds) {
     if (!dist.has(s)) {
       dist.set(s, 0);
@@ -101,7 +124,7 @@ export function buildNeighborhood({
     }
   }
   for (let hop = 1; hop <= hops && frontier.length; hop++) {
-    const next = [];
+    const next: number[] = [];
     for (const node of frontier) {
       for (const nb of adj.get(node) || []) {
         if (dist.has(nb)) continue;
@@ -117,26 +140,26 @@ export function buildNeighborhood({
   const nonSeed = reachable.filter((id) => !seedSet.has(id));
 
   let truncated = false;
-  let selectedNonSeed;
+  let selectedNonSeed: number[];
   const budgetForNonSeed = Math.max(0, maxNodes - seedIds.length);
 
   if (nonSeed.length <= budgetForNonSeed) {
     // Everything fits. Order by proximity then degree so the body is still
     // sensibly ordered even when we keep all of it.
     selectedNonSeed = nonSeed.sort((a, b) =>
-      dist.get(a) - dist.get(b)
+      (dist.get(a) ?? 0) - (dist.get(b) ?? 0)
       || (adj.get(b)?.size || 0) - (adj.get(a)?.size || 0)
       || a - b);
   } else {
     truncated = true;
-    const proxRaw = nonSeed.map((id) => 1 / (1 + dist.get(id)));
-    const relRaw = nonSeed.map((id) => (relevanceRank.has(id) ? 1 / (K + relevanceRank.get(id) + 1) : 0));
+    const proxRaw = nonSeed.map((id) => 1 / (1 + (dist.get(id) ?? 0)));
+    const relRaw = nonSeed.map((id) => (relevanceRank.has(id) ? 1 / (K + (relevanceRank.get(id) ?? 0) + 1) : 0));
     const proxN = minmax(proxRaw);
     const relN = minmax(relRaw);
     const scored = nonSeed.map((id, i) => ({
       id,
       score: alpha * proxN[i] + (1 - alpha) * relN[i],
-      dist: dist.get(id),
+      dist: dist.get(id) ?? 0,
       degree: adj.get(id)?.size || 0,
     }));
     scored.sort((a, b) =>
@@ -152,8 +175,8 @@ export function buildNeighborhood({
 
   // Induced edges: both endpoints kept, of the traversed edgeTypes. Dedup
   // undirected pairs so each link appears once.
-  const inducedEdges = [];
-  const seenPair = new Set();
+  const inducedEdges: InducedEdge[] = [];
+  const seenPair = new Set<string>();
   for (const e of edges || []) {
     const sv = Number(e.source ?? e.source_id);
     const tv = Number(e.target ?? e.target_id);

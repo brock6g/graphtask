@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
-import { createDenseRetriever } from '../src/search/retrievers/dense.js';
-import { assemblePipeline } from '../src/search/service.js';
-import { defaultConfig } from '../src/search/config.js';
+import { createDenseRetriever } from '../src/search/retrievers/dense.ts';
+import { assemblePipeline } from '../src/search/service.ts';
+import { defaultConfig } from '../src/search/config.ts';
 
 // A fake EmbeddingProvider with hand-placed unit vectors, so cosine ranking is
 // fully deterministic and the dense retriever is tested without a model. Each

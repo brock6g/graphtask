@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Regenerate tests/fixtures/static-embedding-reference.json — the ground
-truth the static embedding backend (src/search/providers/wordpiece.js +
+truth the static embedding backend (src/search/providers/wordpiece.ts +
 staticEmbedding.js) is pinned against.
 
 Uses the OFFICIAL HF `tokenizers` library over the model's own tokenizer.json,

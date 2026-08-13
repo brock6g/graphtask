@@ -17,7 +17,7 @@
 //   node eval/chunk-dryrun.js --target 300 --overlap 50
 //   GRAPHTASK_BASE_URL=... GRAPHTASK_AGENT_TOKEN=... node eval/chunk-dryrun.js --gid <id>
 
-import { splitMarkdown, estimateTokens } from '../src/search/chunking.js';
+import { splitMarkdown, estimateTokens } from '../src/search/chunking.ts';
 import { resolveAgentToken } from './resolve-token.js';
 
 const TOKEN = resolveAgentToken();

@@ -8,7 +8,7 @@ import {
   DEFAULT_PURPOSE,
   purposeToType,
   resolveEdgeKind,
-} from '../edgePurpose.js';
+} from '../edgePurpose.ts';
 
 // Re-export the pure derivation helpers so existing importers (batch.js, tests)
 // can keep pulling them from the edges route module.

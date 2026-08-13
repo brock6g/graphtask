@@ -14,11 +14,11 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { createWordPieceTokenizer, bertNormalize, bertPreTokenize } from '../src/search/providers/wordpiece.js';
-import { createStaticEmbeddingProvider, buildGtse, parseGtse } from '../src/search/providers/staticEmbedding.js';
-import { createEmbeddingProvider } from '../src/search/providers/embedding.js';
-import { PROVIDER_BACKENDS } from '../src/search/types.js';
-import { configFromEnv, validateConfig } from '../src/search/config.js';
+import { createWordPieceTokenizer, bertNormalize, bertPreTokenize } from '../src/search/providers/wordpiece.ts';
+import { createStaticEmbeddingProvider, buildGtse, parseGtse } from '../src/search/providers/staticEmbedding.ts';
+import { createEmbeddingProvider } from '../src/search/providers/embedding.ts';
+import { PROVIDER_BACKENDS } from '../src/search/types.ts';
+import { configFromEnv, validateConfig } from '../src/search/config.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const STATIC_DIR = path.join(ROOT, 'models', 'static');
@@ -233,7 +233,7 @@ describe('static provider: GTSE round-trip + contract (synthetic)', () => {
   });
 
   it('dense retriever abstains on a zero-norm query vector (static empty bag)', async () => {
-    const { createDenseRetriever } = await import('../src/search/retrievers/dense.js');
+    const { createDenseRetriever } = await import('../src/search/retrievers/dense.ts');
     const zeroProvider = {
       modelId: 'z', dim: 4,
       async embed(texts) { return texts.map(() => [0, 0, 0, 0]); },

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { rrf, merge, concat, getJoiner } from '../src/search/fusion.js';
+import { rrf, merge, concat, getJoiner } from '../src/search/fusion.ts';
 
 const c = (taskId, score = 0, source = 'x', extra = {}) => ({ taskId, score, source, ...extra });
 

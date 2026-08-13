@@ -28,8 +28,8 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { resolveConnectionString, createPool } from '../src/db.ts';
-import { SearchService } from '../src/search/service.js';
-import { createQueryRewriter } from '../src/search/queryRewrite.js';
+import { SearchService } from '../src/search/service.ts';
+import { createQueryRewriter } from '../src/search/queryRewrite.ts';
 import { scoreQuery, meanScores, percentile } from './metrics.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

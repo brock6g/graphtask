@@ -12,7 +12,7 @@
 // user), while the AGENT LABEL ("Claude", "Codex", …) comes from the client
 // name, so a different harness names itself without server changes.
 
-import type { UserRow } from './db/rows.js';
+import type { UserRow } from './db/rows.ts';
 
 const MAX = 64;
 
