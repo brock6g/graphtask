@@ -1,6 +1,6 @@
 // #231 experiment 5: where do expansion-added candidates land?
 import fs from 'fs';
-import { resolveConnectionString, createPool } from '../src/db.js';
+import { resolveConnectionString, createPool } from '../src/db.ts';
 import { assemblePipeline, loadCorpus } from '../src/search/service.js';
 import { createEmbeddingProvider } from '../src/search/providers/embedding.js';
 import { createRerankProvider } from '../src/search/providers/rerank.js';

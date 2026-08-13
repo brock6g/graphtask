@@ -16,7 +16,7 @@
 // off; search still answers via the in-memory dense leg.
 
 import pg from 'pg';
-import { resolveConnectionString } from '../db.js';
+import { resolveConnectionString } from '../db.ts';
 import { chunkStoreAvailable, ensureStoreVersion, syncTasks, syncAll } from './store.js';
 
 const RECONNECT_DELAY_MS = 2000;

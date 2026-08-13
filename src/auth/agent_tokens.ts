@@ -7,12 +7,14 @@
 // hashing. Prefix is conventional (`gh_`, `sk_`, `gt_`) so users can spot
 // graphtask tokens in their env files at a glance.
 import { randomBytes, createHash } from 'node:crypto';
-import pool from '../db.js';
+import pool from '../db.ts';
+import type { AgentTokenRow } from '../db/rows.ts';
+import type { QueryResult, QueryResultRow } from 'pg';
 
 const TOKEN_BYTES = 32;
 const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
-function toBase32(buf) {
+function toBase32(buf: Buffer): string {
   let bits = 0;
   let value = 0;
   let out = '';
@@ -28,27 +30,41 @@ function toBase32(buf) {
   return out;
 }
 
-export function mintToken() {
+export function mintToken(): string {
   return `gt_${toBase32(randomBytes(TOKEN_BYTES))}`;
 }
 
-export function hashToken(plaintext) {
+export function hashToken(plaintext: string): string {
   return createHash('sha256').update(plaintext).digest('hex');
 }
 
-export async function createToken(userId, label) {
+export async function createToken(
+  userId: string,
+  label: string | null,
+): Promise<{ token: string; row: AgentTokenRow }> {
   const token = mintToken();
   const hash = hashToken(token);
-  const r = await pool.query(
+  const r = await pool.query<AgentTokenRow>(
     `INSERT INTO agent_tokens (user_id, token_hash, label)
      VALUES ($1, $2, $3) RETURNING *`,
-    [userId, hash, label ?? null],
+    [userId, hash, label],
   );
   return { token, row: r.rows[0] };
 }
 
-export async function listTokens(userId) {
-  const r = await pool.query(
+// Projection of agent_tokens for the token list UI — deliberately excludes
+// token_hash (never send hashes to the client).
+interface AgentTokenSummary {
+  id: string;
+  user_id: string;
+  label: string | null;
+  last_used_at: Date | null;
+  revoked_at: Date | null;
+  created_at: Date;
+}
+
+export async function listTokens(userId: string): Promise<AgentTokenSummary[]> {
+  const r = await pool.query<AgentTokenSummary>(
     `SELECT id, user_id, label, last_used_at, revoked_at, created_at
        FROM agent_tokens
       WHERE user_id = $1
@@ -58,8 +74,11 @@ export async function listTokens(userId) {
   return r.rows;
 }
 
-export async function revokeToken(tokenId, userId) {
-  const r = await pool.query(
+export async function revokeToken(
+  tokenId: string,
+  userId: string,
+): Promise<AgentTokenRow | null> {
+  const r = await pool.query<AgentTokenRow>(
     `UPDATE agent_tokens
         SET revoked_at = NOW()
       WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL
@@ -69,9 +88,9 @@ export async function revokeToken(tokenId, userId) {
   return r.rows[0] || null;
 }
 
-export async function findActiveByToken(plaintext) {
+export async function findActiveByToken(plaintext: string): Promise<AgentTokenRow | null> {
   if (!plaintext) return null;
-  const r = await pool.query(
+  const r = await pool.query<AgentTokenRow>(
     `SELECT * FROM agent_tokens
       WHERE token_hash = $1 AND revoked_at IS NULL`,
     [hashToken(plaintext)],
@@ -79,8 +98,13 @@ export async function findActiveByToken(plaintext) {
   return r.rows[0] || null;
 }
 
-export function touchLastUsed(tokenId) {
+export function touchLastUsed(
+  tokenId: string,
+): Promise<QueryResult<QueryResultRow>> {
   // Fire-and-forget: we don't want the bearer-auth path to wait on this
   // (it's purely audit metadata). Caller may ignore the returned promise.
-  return pool.query('UPDATE agent_tokens SET last_used_at = NOW() WHERE id = $1', [tokenId]);
+  return pool.query<QueryResultRow>(
+    'UPDATE agent_tokens SET last_used_at = NOW() WHERE id = $1',
+    [tokenId],
+  );
 }

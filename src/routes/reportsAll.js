@@ -17,7 +17,7 @@
 // each report's body per-graph on row click. `graph_updated_at` lets the rail
 // render a staleness dot (E16.6) without a second round trip.
 import { Router } from 'express';
-import pool from '../db.js';
+import pool from '../db.ts';
 
 const router = Router();
 

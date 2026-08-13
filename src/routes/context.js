@@ -16,7 +16,7 @@
 // the spec and are tuned against the data in #463.
 
 import { Router } from 'express';
-import pool from '../db.js';
+import pool from '../db.ts';
 import { parseMarkdown } from '../markdown.js';
 import { EDGE_TYPES } from '../search/types.js';
 import { buildNeighborhood } from '../search/contextPack.js';

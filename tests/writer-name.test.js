@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   nameFromEmail, operatorName, agentLabelFromClientName, resolveAgentName,
-} from '../src/writerName.js';
+} from '../src/writerName.ts';
 
 describe('nameFromEmail', () => {
   it('takes the first segment before @ and separators, capitalized', () => {

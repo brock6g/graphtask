@@ -11,7 +11,7 @@
 // { query, results, timings }.
 
 import { Router } from 'express';
-import pool from '../db.js';
+import pool from '../db.ts';
 import { SearchService } from '../search/service.js';
 import { configFromEnv, assertConfig } from '../search/config.js';
 import { compileFilter } from '../metaFilter.js';

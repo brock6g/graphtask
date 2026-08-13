@@ -12,8 +12,8 @@
 // trigger fires the SSE frame on its own — src/sse.js already re-broadcasts any
 // graph_change notify for a subscribed graph_id regardless of `kind`.
 import { Router } from 'express';
-import pool from '../db.js';
-import { canEdit } from '../auth/access.js';
+import pool from '../db.ts';
+import { canEdit } from '../auth/access.ts';
 
 const router = Router({ mergeParams: true });
 

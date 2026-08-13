@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
-import { withTx } from '../db.js';
+import { withTx } from '../db.ts';
 import { parseMarkdown, serializeMarkdown, validateMeta, applyDefaults } from '../markdown.js';
 import { mergeFields } from '../merge.js';
 import { normalizeMeta, flattenEdge, unflattenEdge, resolveEdgeKind } from './edges.js';

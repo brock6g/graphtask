@@ -4,7 +4,7 @@
 // per-graph suite + the eval harness.
 import request from 'supertest';
 import { getTestPool, TEST_URL } from './setup.js';
-import { _setAdapterForTests } from '../src/auth/index.js';
+import { _setAdapterForTests } from '../src/auth/index.ts';
 import { makeHeaderAuthAdapter } from './__support__/test_auth.js';
 
 let app;

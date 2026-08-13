@@ -11,7 +11,7 @@
 // Read-only and read-guarded. The region math is in src/planRegions.js.
 
 import { Router } from 'express';
-import pool from '../db.js';
+import pool from '../db.ts';
 import { derivePlanRegions, ALL_PURPOSES, DEFAULT_PURPOSES } from '../planRegions.js';
 
 const router = Router({ mergeParams: true });

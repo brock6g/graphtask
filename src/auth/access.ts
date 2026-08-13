@@ -15,23 +15,31 @@
 //
 // `member` is the user's `graph_members` row (or null). Pass it in rather
 // than recomputing — the request-scoped middleware already loaded it once.
-import pool from '../db.js';
+import pool from '../db.ts';
+import type { GraphRow, GraphMemberRow, UserRow } from '../db/rows.ts';
 
-export async function loadGraph(graphId) {
-  const r = await pool.query('SELECT * FROM graphs WHERE id = $1', [graphId]);
+export async function loadGraph(graphId: string): Promise<GraphRow | null> {
+  const r = await pool.query<GraphRow>('SELECT * FROM graphs WHERE id = $1', [graphId]);
   return r.rows[0] || null;
 }
 
-export async function loadMembership(graphId, userId) {
+export async function loadMembership(
+  graphId: string,
+  userId: string,
+): Promise<GraphMemberRow | null> {
   if (!userId) return null;
-  const r = await pool.query(
+  const r = await pool.query<GraphMemberRow>(
     'SELECT * FROM graph_members WHERE graph_id = $1 AND user_id = $2',
     [graphId, userId],
   );
   return r.rows[0] || null;
 }
 
-export function canRead(user, graph, member) {
+export function canRead(
+  user: UserRow | null,
+  graph: GraphRow,
+  member: GraphMemberRow | null,
+): boolean {
   if (!graph.owner_user_id) return true;       // legacy bearer-token graph
   if (user && graph.owner_user_id === user.id) return true;
   if (member) return true;                      // viewer or editor — both can read
@@ -40,7 +48,11 @@ export function canRead(user, graph, member) {
   return anon === 'viewer' || anon === 'editor';
 }
 
-export function canEdit(user, graph, member) {
+export function canEdit(
+  user: UserRow | null,
+  graph: GraphRow,
+  member: GraphMemberRow | null,
+): boolean {
   if (!graph.owner_user_id) return true;       // legacy stays URL-bearer edit
   if (user && graph.owner_user_id === user.id) return true;
   if (member && member.role === 'editor') return true;
@@ -50,7 +62,7 @@ export function canEdit(user, graph, member) {
 
 // canManage is intentionally owner-only — even an editor-member can't share
 // further, kick people, change anon_role, rotate the id, or delete the graph.
-export function canManage(user, graph) {
+export function canManage(user: UserRow | null, graph: GraphRow): boolean {
   if (!graph.owner_user_id) return true;       // legacy: URL = manage
   if (!user) return false;
   return graph.owner_user_id === user.id;

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import express from 'express';
-import pool from '../db.js';
+import pool from '../db.ts';
 
 const router = Router({ mergeParams: true });
 

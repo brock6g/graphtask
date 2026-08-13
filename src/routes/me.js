@@ -8,8 +8,8 @@
 //   new tokens or revoke peers, so a leaked token's blast radius is limited
 //   to graph access, not credential escalation.
 import { Router } from 'express';
-import { createToken, listTokens, revokeToken } from '../auth/agent_tokens.js';
-import pool from '../db.js';
+import { createToken, listTokens, revokeToken } from '../auth/agent_tokens.ts';
+import pool from '../db.ts';
 
 const router = Router();
 

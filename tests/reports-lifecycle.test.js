@@ -20,13 +20,13 @@ beforeAll(async () => {
   const mod = await import('../src/app.js');
   app = mod.default;
   pool = getTestPool();
-  const authIdx = await import('../src/auth/index.js');
+  const authIdx = await import('../src/auth/index.ts');
   const { makeHeaderAuthAdapter } = await import('./__support__/test_auth.js');
   authIdx._setAdapterForTests(makeHeaderAuthAdapter());
 });
 
 afterAll(async () => {
-  const authIdx = await import('../src/auth/index.js');
+  const authIdx = await import('../src/auth/index.ts');
   authIdx._resetAdapterCacheForTests();
 });
 

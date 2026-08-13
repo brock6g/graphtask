@@ -11,7 +11,7 @@
 // adapter across tests. Vitest isolates module state per file, so this is safe.
 import request from 'supertest';
 import { TEST_URL, getTestPool } from './setup.js';
-import { _setAdapterForTests } from '../src/auth/index.js';
+import { _setAdapterForTests } from '../src/auth/index.ts';
 import { makeHeaderAuthAdapter } from './__support__/test_auth.js';
 
 let app;
@@ -62,7 +62,7 @@ describe('POST /api/graphs — orphan guard (accounts enabled)', () => {
     const userId = u.rows[0].id;
     // Dynamic import: agent_tokens.js pulls in db.js, which must not be loaded
     // before beforeAll bound DATABASE_URL. (See access.test.js's warning.)
-    const { createToken } = await import('../src/auth/agent_tokens.js');
+    const { createToken } = await import('../src/auth/agent_tokens.ts');
     const { token } = await createToken(userId, 'guard-test');
 
     const res = await request(app)

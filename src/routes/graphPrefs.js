@@ -10,8 +10,8 @@
 // calls. Existing per-graph rows on OTHER graphs are not touched — old
 // graphs keep whatever you last set them to.
 import { Router } from 'express';
-import { withTx } from '../db.js';
-import pool from '../db.js';
+import { withTx } from '../db.ts';
+import pool from '../db.ts';
 
 const router = Router({ mergeParams: true });
 

@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { getTestPool, TEST_URL } from './setup.js';
-import { getAdapter, _resetAdapterCacheForTests } from '../src/auth/index.js';
+import { getAdapter, _resetAdapterCacheForTests } from '../src/auth/index.ts';
 
 let app;
 let pool;

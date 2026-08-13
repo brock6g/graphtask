@@ -1,5 +1,5 @@
 import app from './app.js';
-import pool, { applySchema } from './db.js';
+import pool, { applySchema } from './db.ts';
 import { configFromEnv } from './search/config.js';
 import { createEmbeddingProvider } from './search/providers/embedding.js';
 import { createChunkIndexer } from './search/indexer.js';

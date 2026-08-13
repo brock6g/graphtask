@@ -24,11 +24,11 @@ import decisionsAtRiskRouter from './routes/decisionsAtRisk.js';
 import inconsistencyRouter from './routes/inconsistency.js';
 import structureRouter from './routes/structure.js';
 import { startSse, subscribe, unsubscribe, tryReserveSlot, releaseSlot, broadcastPresence } from './sse.js';
-import { writerType } from './writerType.js';
-import { getAdapter } from './auth/index.js';
-import { verifyAuth } from './auth/middleware.js';
-import { requireGraph, requireGraphForMethod } from './auth/require.js';
-import * as presence from './presence.js';
+import { writerType } from './writerType.ts';
+import { getAdapter } from './auth/index.ts';
+import { verifyAuth } from './auth/middleware.ts';
+import { requireGraph, requireGraphForMethod } from './auth/require.ts';
+import * as presence from './presence.ts';
 import * as selectionState from './selectionState.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

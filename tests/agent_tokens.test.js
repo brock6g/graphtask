@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { getTestPool, TEST_URL } from './setup.js';
-import { _setAdapterForTests } from '../src/auth/index.js';
+import { _setAdapterForTests } from '../src/auth/index.ts';
 import { makeHeaderAuthAdapter } from './__support__/test_auth.js';
 
 let app;
@@ -22,7 +22,7 @@ beforeAll(async () => {
   app = (await import('../src/app.js')).default;
   pool = getTestPool();
   _setAdapterForTests(makeHeaderAuthAdapter());
-  agentFns = await import('../src/auth/agent_tokens.js');
+  agentFns = await import('../src/auth/agent_tokens.ts');
 });
 
 describe('agent_tokens primitives', () => {

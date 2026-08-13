@@ -11,7 +11,7 @@
 // navigate without N follow-up fetches.
 
 import { Router } from 'express';
-import pool from '../db.js';
+import pool from '../db.ts';
 // The per-graph route's process-wide service — sharing it means the boot
 // warmup covers cross-graph too, and the ONNX models exist exactly once.
 import { getDefaultService } from './search.js';

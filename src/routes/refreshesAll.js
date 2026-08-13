@@ -7,7 +7,7 @@
 // and get [] with 200. The scope WHERE *is* the ACL: a schedule (or its
 // purpose prompt) never surfaces for a graph the viewer can't already list.
 import { Router } from 'express';
-import pool from '../db.js';
+import pool from '../db.ts';
 
 const router = Router();
 

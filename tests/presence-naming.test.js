@@ -5,7 +5,7 @@
 // chain via the test-header auth adapter.
 import request from 'supertest';
 import { TEST_URL } from './setup.js';
-import { _setAdapterForTests } from '../src/auth/index.js';
+import { _setAdapterForTests } from '../src/auth/index.ts';
 
 let app;
 

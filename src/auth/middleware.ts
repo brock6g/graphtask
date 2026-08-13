@@ -11,13 +11,17 @@
 //   3. If we end up with a real user (either path), upsert their `users`
 //      row and run claimPendingByEmail to convert any owner-issued email
 //      invites into proper memberships.
-import pool from '../db.js';
-import { getAdapter } from './index.js';
-import { claimPendingByEmail } from './pending_members.js';
-import { findActiveByToken as findAgentToken, touchLastUsed } from './agent_tokens.js';
+import type { Request, Response, NextFunction } from 'express';
+import pool from '../db.ts';
+import type { UserRow } from '../db/rows.ts';
+import { getAdapter } from './index.ts';
+import { claimPendingByEmail } from './pending_members.ts';
+import { findActiveByToken as findAgentToken, touchLastUsed } from './agent_tokens.ts';
+import { errorMessage } from '../errors.ts';
+import type { AuthIdentity } from './types.ts';
 
-async function ensureUserRow(provider, info) {
-  const result = await pool.query(
+async function ensureUserRow(provider: string, info: AuthIdentity): Promise<UserRow> {
+  const result = await pool.query<UserRow>(
     `INSERT INTO users (provider, provider_user_id, email, display_name)
      VALUES ($1, $2, $3, $4)
      ON CONFLICT (provider, provider_user_id) DO UPDATE
@@ -37,7 +41,9 @@ async function ensureUserRow(provider, info) {
 //   null                 — no bearer header at all, fall through to adapter
 // Strict 401 on invalid means a revoked/forgotten token fails LOUDLY instead
 // of silently degrading to anonymous.
-async function checkAgentToken(req) {
+type BearerCheck = { user: UserRow } | { error: 'invalid' } | null;
+
+async function checkAgentToken(req: Request): Promise<BearerCheck> {
   const header = req.headers?.authorization;
   if (!header || !header.startsWith('Bearer ')) return null;
   const plaintext = header.slice(7).trim();
@@ -48,23 +54,24 @@ async function checkAgentToken(req) {
   if (!plaintext.startsWith('gt_')) return null;
   const tokenRow = await findAgentToken(plaintext);
   if (!tokenRow) return { error: 'invalid' };
-  const u = await pool.query('SELECT * FROM users WHERE id = $1', [tokenRow.user_id]);
+  const u = await pool.query<UserRow>('SELECT * FROM users WHERE id = $1', [tokenRow.user_id]);
   if (u.rows.length === 0) return { error: 'invalid' };
   touchLastUsed(tokenRow.id).catch((err) =>
-    console.error('agent_tokens touch failed —', err.message),
+    console.error('agent_tokens touch failed —', errorMessage(err)),
   );
   return { user: u.rows[0] };
 }
 
-export async function verifyAuth(req, res, next) {
+export async function verifyAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
   req.user = null;
   req.viaAgentToken = false;
   try {
     const bearer = await checkAgentToken(req);
-    if (bearer?.error === 'invalid') {
-      return res.status(401).json({ error: 'invalid or revoked agent token' });
+    if (bearer && 'error' in bearer) {
+      res.status(401).json({ error: 'invalid or revoked agent token' });
+      return;
     }
-    if (bearer?.user) {
+    if (bearer && 'user' in bearer) {
       req.user = bearer.user;
       req.viaAgentToken = true;
     } else {
@@ -81,12 +88,12 @@ export async function verifyAuth(req, res, next) {
       try {
         await claimPendingByEmail(req.user.id, req.user.email);
       } catch (err) {
-        console.error('claimPendingByEmail failed —', err.message);
+        console.error('claimPendingByEmail failed —', errorMessage(err));
       }
     }
   } catch (err) {
     // Soft-fail: a transient adapter or DB error should not 500 every request.
-    console.error('verifyAuth: degrading to anonymous —', err.message);
+    console.error('verifyAuth: degrading to anonymous —', errorMessage(err));
   }
   next();
 }

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import pool, { withTx } from '../db.js';
+import pool, { withTx } from '../db.ts';
 import { parseMarkdown, serializeMarkdown, validateMeta, applyDefaults } from '../markdown.js';
 import { mergeFields } from '../merge.js';
 import { requireIntegerParam } from './_validate.js';

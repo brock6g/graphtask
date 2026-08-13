@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import * as presence from '../presence.js';
+import * as presence from '../presence.ts';
 
 const router = Router({ mergeParams: true });
 

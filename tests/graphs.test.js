@@ -213,7 +213,7 @@ describe('Graph CRUD', () => {
     it('claim transfers a legacy graph to a signed-in user', async () => {
       // Need a signed-in caller for this — use the test header adapter so the
       // claim attributes to a real users row.
-      const authIdx = await import('../src/auth/index.js');
+      const authIdx = await import('../src/auth/index.ts');
       const { makeHeaderAuthAdapter } = await import('./__support__/test_auth.js');
       authIdx._setAdapterForTests(makeHeaderAuthAdapter());
       try {

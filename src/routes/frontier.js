@@ -22,7 +22,7 @@
 //   truncation cap by dozens of importance-0 peers.
 
 import { Router } from 'express';
-import pool from '../db.js';
+import pool from '../db.ts';
 
 const router = Router({ mergeParams: true });
 

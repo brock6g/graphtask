@@ -6,7 +6,7 @@
 // adjudicate, like a merge conflict. The cycle math is in src/signedCycles.js.
 
 import { Router } from 'express';
-import pool from '../db.js';
+import pool from '../db.ts';
 import { findSignedInconsistencies } from '../signedCycles.js';
 
 const router = Router({ mergeParams: true });

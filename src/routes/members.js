@@ -10,9 +10,9 @@
 // `pending_members` and resolve automatically when the email signs in via
 // Clerk — see src/auth/middleware.js:claimPendingByEmail.
 import { Router } from 'express';
-import pool from '../db.js';
-import { requireGraph } from '../auth/require.js';
-import { addPending, removePending } from '../auth/pending_members.js';
+import pool from '../db.ts';
+import { requireGraph } from '../auth/require.ts';
+import { addPending, removePending } from '../auth/pending_members.ts';
 import { broadcastGraphEvent } from '../sse.js';
 
 const router = Router({ mergeParams: true });

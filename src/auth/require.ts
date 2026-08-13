@@ -6,28 +6,54 @@
 // Post-Phase-B5c: there's no separate invite-token URL anymore. Anonymous
 // access is gated entirely by `graph.anon_role`, which the predicates in
 // access.js read directly off the row.
-import * as presence from '../presence.js';
-import { canEdit, canManage, canRead, loadGraph, loadMembership } from './access.js';
-import { resolveAgentName } from '../writerName.js';
+import type { Request, Response, NextFunction } from 'express';
+import * as presence from '../presence.ts';
+import { canEdit, canManage, canRead, loadGraph, loadMembership } from './access.ts';
+import { resolveAgentName } from '../writerName.ts';
+import type { GraphMemberRow, GraphRow, UserRow } from '../db/rows.ts';
 
-const CHECKS = { read: canRead, edit: canEdit, manage: canManage };
+export type GuardLevel = 'read' | 'edit' | 'manage';
 
-export function requireGraph(level) {
+type GuardCheck = (
+  user: UserRow | null,
+  graph: GraphRow,
+  member: GraphMemberRow | null,
+) => boolean;
+
+const CHECKS: Record<GuardLevel, GuardCheck> = { read: canRead, edit: canEdit, manage: canManage };
+
+export function requireGraph(level: GuardLevel) {
   const check = CHECKS[level];
   if (!check) throw new Error(`unknown require level: ${level}`);
-  return async function requireGraphMiddleware(req, res, next) {
-    const gid = req.params.gid ?? req.params.id;
-    if (!gid) return res.status(400).json({ error: 'graph id missing' });
-    let graph, member;
+  return async function requireGraphMiddleware(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> {
+    const gidParam = req.params.gid ?? req.params.id;
+    // Named route params are always strings at runtime; the string[] arm of
+    // Express 5's ParamsDictionary only exists for wildcard/regex routes.
+    const gid = typeof gidParam === 'string' ? gidParam : undefined;
+    if (!gid) {
+      res.status(400).json({ error: 'graph id missing' });
+      return;
+    }
+    let graph: GraphRow | null;
+    let member: GraphMemberRow | null;
     try {
       graph = await loadGraph(gid);
-      if (!graph) return res.status(404).json({ error: 'not found' });
+      if (!graph) {
+        res.status(404).json({ error: 'not found' });
+        return;
+      }
       member = req.user ? await loadMembership(gid, req.user.id) : null;
     } catch (err) {
-      return next(err);
+      next(err);
+      return;
     }
     if (!check(req.user, graph, member)) {
-      return res.status(403).json({ error: 'forbidden' });
+      res.status(403).json({ error: 'forbidden' });
+      return;
     }
     req.graph = graph;
     req.graphMember = member;
@@ -59,7 +85,11 @@ export function requireGraph(level) {
 // routers (tasks, edges) where every GET is a read and every other verb is
 // an edit. Routers that need finer granularity (graphs.js needs `manage` on
 // PATCH/DELETE) attach `requireGraph(level)` per route instead.
-export function requireGraphForMethod(req, res, next) {
-  const level = req.method === 'GET' ? 'read' : 'edit';
+export function requireGraphForMethod(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  const level: GuardLevel = req.method === 'GET' ? 'read' : 'edit';
   return requireGraph(level)(req, res, next);
 }

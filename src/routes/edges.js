@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import pool, { withTx } from '../db.js';
+import pool, { withTx } from '../db.ts';
 import { requireIntegerParam } from './_validate.js';
 import { mergeFields, flattenJsonb, unflattenJsonb } from '../merge.js';
 import {

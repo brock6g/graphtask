@@ -1,9 +1,9 @@
 import { Router } from 'express';
-import pool from '../db.js';
+import pool from '../db.ts';
 import { mergeFields, flattenJsonb, unflattenJsonb } from '../merge.js';
-import { requireGraph } from '../auth/require.js';
-import { authEnabled } from '../auth/index.js';
-import { canEdit, canManage } from '../auth/access.js';
+import { requireGraph } from '../auth/require.ts';
+import { authEnabled } from '../auth/index.ts';
+import { canEdit, canManage } from '../auth/access.ts';
 import { broadcastGraphEvent } from '../sse.js';
 
 const router = Router();

@@ -11,7 +11,7 @@
 // Writes here touch ONLY graph_refreshes — never the graph itself (no version
 // bump, no SSE) — mirroring the reports isolation rule.
 import { Router } from 'express';
-import pool from '../db.js';
+import pool from '../db.ts';
 
 const router = Router({ mergeParams: true });
 

@@ -1,9 +1,9 @@
-import pg from 'pg';
+import pg, { type Pool, type PoolClient, type QueryResultRow } from 'pg';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export function createPool(connectionString) {
+export function createPool(connectionString: string): Pool {
   return new pg.Pool({ connectionString });
 }
 
@@ -12,7 +12,7 @@ export function createPool(connectionString) {
 // guards) so this is safe to run on every server start. Without it, fresh
 // deploys or schema changes would silently fail at the first query — which
 // is exactly the trap that bit Phase B5d's auth-on rollout.
-export async function applySchema(targetPool) {
+export async function applySchema(targetPool: Pool): Promise<void> {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const schemaPath = path.join(here, '..', 'db', 'schema.sql');
   const sql = fs.readFileSync(schemaPath, 'utf8');
@@ -20,9 +20,9 @@ export async function applySchema(targetPool) {
 }
 
 // Exported for modules that need their own dedicated connection to the same
-// database (the search indexer's LISTEN client; src/sse.js predates the export
+// database (the search indexer's LISTEN client; src/sse.ts predates the export
 // and keeps its local copy).
-export function resolveConnectionString() {
+export function resolveConnectionString(): string {
   if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
   const bootstrap = process.env.PG_BOOTSTRAP_URL;
   const dbName = process.env.DATABASE_NAME;
@@ -37,7 +37,7 @@ export function resolveConnectionString() {
 
 const pool = createPool(resolveConnectionString());
 
-export async function withTx(fn) {
+export async function withTx<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
