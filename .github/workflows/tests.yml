@@ -1,0 +1,53 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17@sha256:f193b9c848deb27b0e892f85ed07b53fd83ccb1feb634ba415b1cdc44411bedc
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.18.0'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run eval
+      - name: Build and boot production image
+        run: |
+          set -euo pipefail
+          docker build --tag graphtask:ts-migration .
+          docker run --detach --name graphtask-ci --publish 3000:3000 graphtask:ts-migration
+          trap 'docker rm --force graphtask-ci >/dev/null 2>&1 || true' EXIT
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3000/api/config > /tmp/config.json; then
+              break
+            fi
+            if [ "$attempt" -eq 60 ]; then
+              docker logs graphtask-ci
+              exit 1
+            fi
+            sleep 1
+          done
+          docker exec graphtask-ci node --version
+          docker exec graphtask-ci node -e "const [major, minor] = process.versions.node.split('.').map(Number); if (major !== 22 || minor < 18) process.exit(1)"
+          node -e "const body = JSON.parse(require('fs').readFileSync('/tmp/config.json', 'utf8')); if (typeof body.auth_enabled !== 'boolean') process.exit(1)"

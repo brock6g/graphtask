@@ -15,6 +15,10 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/*
 
+# NodeSource's setup_22.x is floating: fail loudly if it ever resolves below
+# the native type-stripping floor instead of relying on today's repo state.
+RUN node -e "const [major, minor] = process.versions.node.split('.').map(Number); if (major !== 22 || minor < 18) throw new Error('graphtask requires Node 22.18+ in the production image')"
+
 # App setup
 WORKDIR /app
 COPY package.json package-lock.json ./

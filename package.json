@@ -6,7 +6,12 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "eval": "node eval/run-eval.js",
-    "start": "ulimit -Sn 65535 2>/dev/null || ulimit -Sn $(ulimit -Hn) 2>/dev/null || true; node --env-file=.env src/server.js"
+    "start": "ulimit -Sn 65535 2>/dev/null || ulimit -Sn $(ulimit -Hn) 2>/dev/null || true; node --env-file=.env src/server.js",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm test && npm run eval"
+  },
+  "engines": {
+    "node": "^22.18.0 || >=24.0.0"
   },
   "keywords": [],
   "license": "ISC",
@@ -17,7 +22,11 @@
     "yaml": "^2.8.3"
   },
   "devDependencies": {
+    "@types/express": "5.0.6",
+    "@types/node": "22.18.13",
+    "@types/pg": "8.20.0",
     "supertest": "^7.2.2",
+    "typescript": "5.9.3",
     "vitest": "^4.1.5"
   },
   "optionalDependencies": {
