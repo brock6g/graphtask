@@ -21,8 +21,10 @@ export type FlatFields = Record<string, unknown>;
 export interface MergeContext {
   // The writer kinds the policy understands; anything else (or absent — the
   // context object itself defaults to `{}`) falls through to last-write-wins.
+  // currentWriterType comes from the DB row's last_modified_by column
+  // (varchar(16)), so it is `string | null`, not the closed literal union.
   writerType?: 'human' | 'agent' | null;
-  currentWriterType?: 'human' | 'agent' | null;
+  currentWriterType?: string | null;
   writerOwnerId?: string | null;
   currentOwnerId?: string | null;
   graphOwnerId?: string | null;
@@ -48,7 +50,7 @@ function isRecord(value: unknown): value is FlatFields {
 // two writers touching different keys inside the same JSONB as disjoint
 // edits, instead of seeing the JSONB as one same-field collision.
 export function flattenJsonb(
-  row: FlatFields | null | undefined,
+  row: unknown,
   columnName: string,
 ): FlatFields {
   const flat: FlatFields = {};
@@ -59,7 +61,10 @@ export function flattenJsonb(
   }
   // The nested column value is always an object here (schema CHECK for
   // settings; object-shaped write paths for meta); absent → no nested keys.
-  const nestedValue = row?.[columnName];
+  // The input is unknown because callers hand it full DB rows (interfaces
+  // are not FlatFields-assignable) as well as flat bags; the isRecord narrow
+  // above is the single runtime check.
+  const nestedValue = isRecord(row) ? row[columnName] : undefined;
   const nestedEntries = isRecord(nestedValue) ? Object.entries(nestedValue) : [];
   for (const [k, v] of nestedEntries) {
     flat[`${columnName}.${k}`] = v;

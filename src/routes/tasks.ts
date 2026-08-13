@@ -1,9 +1,13 @@
 import { Router } from 'express';
 import pool, { withTx } from '../db.ts';
 import { parseMarkdown, serializeMarkdown, validateMeta, applyDefaults } from '../markdown.ts';
+import type { TaskMeta } from '../markdown.ts';
 import { mergeFields } from '../merge.ts';
 import { flattenTask, unflattenTask } from '../taskFields.ts';
 import { requireIntegerParam } from './_validate.ts';
+import { isErrorWithCode } from '../errors.ts';
+import { isRecord, requestBody } from '../http/requestBody.ts';
+import type { TaskRow } from '../db/rows.ts';
 
 // mergeParams so :gid from the parent mount is visible here.
 const router = Router({ mergeParams: true });
@@ -11,10 +15,10 @@ const validateId = requireIntegerParam('id');
 
 // ---- task CRUD ----
 
-router.post('/', async (req, res) => {
+router.post<{ gid: string }>('/', async (req, res) => {
   const { gid } = req.params;
-  const { content } = req.body;
-  if (!content) return res.status(400).json({ error: 'content is required' });
+  const { content } = requestBody(req);
+  if (typeof content !== 'string' || !content) return res.status(400).json({ error: 'content is required' });
 
   const { meta: rawMeta, body, frontmatterError } = parseMarkdown(content);
   if (frontmatterError)
@@ -27,21 +31,21 @@ router.post('/', async (req, res) => {
   const normalized = serializeMarkdown(meta, body);
 
   try {
-    const result = await pool.query(
+    const result = await pool.query<TaskRow>(
       `INSERT INTO tasks (graph_id, content, meta, last_modified_by, last_modified_by_user)
        VALUES ($1, $2, $3, $4, $5) RETURNING *`,
       [gid, normalized, JSON.stringify(meta), req.writerType, req.user?.id ?? null]
     );
     res.status(201).json(result.rows[0]);
   } catch (e) {
-    if (e.code === '23503') return res.status(404).json({ error: 'graph not found' });
+    if (isErrorWithCode(e) && e.code === '23503') return res.status(404).json({ error: 'graph not found' });
     throw e;
   }
 });
 
-router.get('/', async (req, res) => {
+router.get<{ gid: string }>('/', async (req, res) => {
   const { gid } = req.params;
-  const result = await pool.query(
+  const result = await pool.query<TaskRow>(
     'SELECT * FROM tasks WHERE graph_id = $1 ORDER BY created_at DESC',
     [gid]
   );
@@ -49,14 +53,14 @@ router.get('/', async (req, res) => {
 });
 
 // /leaves must come before /:id so the literal route wins
-router.get('/leaves', async (req, res) => {
+router.get<{ gid: string }>('/leaves', async (req, res) => {
   const { gid } = req.params;
   // ?fields=id trims each row to a bare { id }. The canvas only needs ids
   // for leaf highlighting, and the full rows (markdown content included)
   // measured 4x the size of the entire /graph payload. Default shape stays
   // the full row so existing consumers are unaffected.
   const idsOnly = req.query.fields === 'id';
-  const result = await pool.query(
+  const result = await pool.query<{ id: number } | TaskRow>(
     `SELECT ${idsOnly ? 't.id' : 't.*'} FROM tasks t
      WHERE t.graph_id = $1
        AND NOT EXISTS (
@@ -91,9 +95,9 @@ router.get('/leaves', async (req, res) => {
 // in_progress (no claim fields) never matches — that's someone's active work,
 // exactly as before. The todo branch deliberately ignores claim fields:
 // a human dragging a claimed card back to todo IS the release/override.
-router.get('/ready', async (req, res) => {
+router.get<{ gid: string }>('/ready', async (req, res) => {
   const { gid } = req.params;
-  const result = await pool.query(
+  const result = await pool.query<TaskRow>(
     `WITH RECURSIVE prereqs AS (
        SELECT t.id AS root, e.source_id AS prereq
          FROM tasks t
@@ -124,9 +128,9 @@ router.get('/ready', async (req, res) => {
   res.json(result.rows);
 });
 
-router.get('/:id', validateId, async (req, res) => {
+router.get<{ gid: string; id: string }>('/:id', validateId, async (req, res) => {
   const { gid, id } = req.params;
-  const result = await pool.query(
+  const result = await pool.query<TaskRow>(
     'SELECT * FROM tasks WHERE id = $1 AND graph_id = $2',
     [id, gid]
   );
@@ -134,10 +138,13 @@ router.get('/:id', validateId, async (req, res) => {
   res.json(result.rows[0]);
 });
 
-router.patch('/:id', validateId, async (req, res) => {
+router.patch<{ gid: string; id: string }>('/:id', validateId, async (req, res) => {
   const { gid, id } = req.params;
-  const { content, base_version, base_content } = req.body;
-  if (!content) return res.status(400).json({ error: 'content is required' });
+  const body = requestBody(req);
+  const content = body.content;
+  const base_version = body.base_version;
+  const base_content = body.base_content;
+  if (typeof content !== 'string' || !content) return res.status(400).json({ error: 'content is required' });
 
   const writerParsed = parseMarkdown(content);
   if (writerParsed.frontmatterError)
@@ -147,7 +154,7 @@ router.patch('/:id', validateId, async (req, res) => {
   const validationErr = validateMeta(writerMeta);
   if (validationErr) return res.status(400).json({ error: validationErr });
 
-  const currentRes = await pool.query(
+  const currentRes = await pool.query<TaskRow & { graph_owner_user_id: string | null }>(
     `SELECT t.*, g.owner_user_id AS graph_owner_user_id
        FROM tasks t
        JOIN graphs g ON g.id = t.graph_id
@@ -159,8 +166,8 @@ router.patch('/:id', validateId, async (req, res) => {
   }
   const cur = currentRes.rows[0];
 
-  let mergedMeta = writerMeta;
-  let mergedBody = writerBody;
+  let mergedMeta: TaskMeta = writerMeta;
+  let mergedBody: string = writerBody;
 
   // Three-way merge whenever the client opts in by sending both base_version
   // and base_content — NOT only when a concurrent write is detected. The
@@ -180,7 +187,11 @@ router.patch('/:id', validateId, async (req, res) => {
     base_content !== undefined;
 
   if (hasBaseFields) {
-    const baseParsed = parseMarkdown(base_content);
+    // base_content may be any body value; parseMarkdown's contract is a
+    // string, and a null/undefined base view reads identically to an empty
+    // body (parseMarkdown treats both as "no frontmatter, empty body").
+    const baseContent = typeof base_content === 'string' ? base_content : '';
+    const baseParsed = parseMarkdown(baseContent);
     const baseMeta = applyDefaults(baseParsed.meta);
     const currentParsed = parseMarkdown(cur.content);
     const currentMeta = applyDefaults(currentParsed.meta);
@@ -223,7 +234,7 @@ router.patch('/:id', validateId, async (req, res) => {
   }
 
   const normalized = serializeMarkdown(mergedMeta, mergedBody);
-  const result = await pool.query(
+  const result = await pool.query<TaskRow>(
     `UPDATE tasks
         SET content = $1,
             meta = $2,
@@ -241,9 +252,9 @@ router.patch('/:id', validateId, async (req, res) => {
   res.json(result.rows[0]);
 });
 
-router.delete('/:id', validateId, async (req, res) => {
+router.delete<{ gid: string; id: string }>('/:id', validateId, async (req, res) => {
   const { gid, id } = req.params;
-  const result = await pool.query(
+  const result = await pool.query<{ id: number }>(
     'DELETE FROM tasks WHERE id = $1 AND graph_id = $2 RETURNING id',
     [id, gid]
   );
@@ -272,34 +283,35 @@ const CLAIM_DEFAULT_TTL_S = 30 * 60;
 const CLAIM_MIN_TTL_S = 60;
 const CLAIM_MAX_TTL_S = 4 * 60 * 60;
 
-router.post('/:id/claim', validateId, async (req, res) => {
+router.post<{ gid: string; id: string }>('/:id/claim', validateId, async (req, res) => {
   const { gid, id } = req.params;
   const holder = req.writer?.id;
   // A lease without an identifiable holder can't be renewed or attributed —
   // same rule the presence/selection routes apply.
   if (!holder) return res.status(400).json({ error: 'X-Writer-Id is required to claim' });
   let ttl = CLAIM_DEFAULT_TTL_S;
-  if (req.body && req.body.ttl_seconds !== undefined) {
-    ttl = Number(req.body.ttl_seconds);
+  const ttlRaw = requestBody(req).ttl_seconds;
+  if (ttlRaw !== undefined) {
+    ttl = Number(ttlRaw);
     if (!Number.isFinite(ttl)) return res.status(400).json({ error: 'ttl_seconds must be a number' });
     ttl = Math.min(CLAIM_MAX_TTL_S, Math.max(CLAIM_MIN_TTL_S, Math.round(ttl)));
   }
 
   const out = await withTx(async (client) => {
-    const cur = await client.query(
+    const cur = await client.query<TaskRow>(
       'SELECT * FROM tasks WHERE id = $1 AND graph_id = $2 FOR UPDATE',
       [id, gid],
     );
     if (cur.rows.length === 0) return { code: 404, body: { error: 'not found' } };
     const row = cur.rows[0];
-    const meta = row.meta || {};
+    const meta = isRecord(row.meta) ? row.meta : {};
     const expired = row.claim_expires_at && new Date(row.claim_expires_at).getTime() < Date.now();
 
     // Renewal: the current holder keeps working — extend, don't re-acquire.
     // Allowed even just past expiry as long as nobody else took it (the row
     // lock serializes us against a competing acquire).
     if (meta.status === 'in_progress' && row.claimed_by === holder) {
-      const upd = await client.query(
+      const upd = await client.query<TaskRow>(
         `UPDATE tasks
             SET claim_expires_at = NOW() + make_interval(secs => $1),
                 claimed_by_name = COALESCE($2, claimed_by_name)
@@ -332,7 +344,7 @@ router.post('/:id/claim', validateId, async (req, res) => {
     const parsed = parseMarkdown(row.content);
     const newMeta = { ...applyDefaults(parsed.meta), status: 'in_progress' };
     const normalized = serializeMarkdown(newMeta, parsed.body);
-    const upd = await client.query(
+    const upd = await client.query<TaskRow>(
       `UPDATE tasks
           SET content = $1, meta = $2,
               claimed_by = $3, claimed_by_name = $4,
@@ -352,17 +364,17 @@ router.post('/:id/claim', validateId, async (req, res) => {
   res.status(out.code).json(out.body);
 });
 
-router.delete('/:id/claim', validateId, async (req, res) => {
+router.delete<{ gid: string; id: string }>('/:id/claim', validateId, async (req, res) => {
   const { gid, id } = req.params;
   const out = await withTx(async (client) => {
-    const cur = await client.query(
+    const cur = await client.query<TaskRow>(
       'SELECT * FROM tasks WHERE id = $1 AND graph_id = $2 FOR UPDATE',
       [id, gid],
     );
     if (cur.rows.length === 0) return { code: 404, body: { error: 'not found' } };
     const row = cur.rows[0];
     if (!row.claimed_by) return { code: 404, body: { error: 'no active claim' } };
-    const meta = row.meta || {};
+    const meta = isRecord(row.meta) ? row.meta : {};
     // Work abandoned mid-lease goes back to todo so /ready re-surfaces it
     // immediately; a task already moved on (review/done, or human-retargeted)
     // just sheds the stale lease fields.
@@ -370,7 +382,7 @@ router.delete('/:id/claim', validateId, async (req, res) => {
       const parsed = parseMarkdown(row.content);
       const newMeta = { ...applyDefaults(parsed.meta), status: 'todo' };
       const normalized = serializeMarkdown(newMeta, parsed.body);
-      const upd = await client.query(
+      const upd = await client.query<TaskRow>(
         `UPDATE tasks
             SET content = $1, meta = $2,
                 claimed_by = NULL, claimed_by_name = NULL, claim_expires_at = NULL,
@@ -382,7 +394,7 @@ router.delete('/:id/claim', validateId, async (req, res) => {
       );
       return { code: 200, body: { released: true, task: upd.rows[0] } };
     }
-    const upd = await client.query(
+    const upd = await client.query<TaskRow>(
       `UPDATE tasks
           SET claimed_by = NULL, claimed_by_name = NULL, claim_expires_at = NULL,
               version = version + 1
@@ -398,15 +410,15 @@ router.delete('/:id/claim', validateId, async (req, res) => {
 // Edge semantics: source_id → target_id means "source is prerequisite of target".
 
 // Subtasks = all prerequisites (things that must be done before this task)
-router.get('/:id/subtasks', validateId, async (req, res) => {
+router.get<{ gid: string; id: string }>('/:id/subtasks', validateId, async (req, res) => {
   const { gid, id } = req.params;
-  const exists = await pool.query(
+  const exists = await pool.query<{ 1: number }>(
     'SELECT 1 FROM tasks WHERE id = $1 AND graph_id = $2',
     [id, gid]
   );
   if (exists.rows.length === 0) return res.status(404).json({ error: 'not found' });
 
-  const result = await pool.query(
+  const result = await pool.query<TaskRow>(
     `WITH RECURSIVE subtasks AS (
       SELECT source_id AS id FROM edges
       WHERE target_id = $1 AND type = 'dependency' AND graph_id = $2
@@ -424,15 +436,15 @@ router.get('/:id/subtasks', validateId, async (req, res) => {
 // Blockers = recursive prerequisites that aren't 'done' yet. Use this to
 // answer "what's stopping me from finishing X?" — returns both
 // in_progress/review tasks (work in flight) and todo tasks (not started).
-router.get('/:id/blockers', validateId, async (req, res) => {
+router.get<{ gid: string; id: string }>('/:id/blockers', validateId, async (req, res) => {
   const { gid, id } = req.params;
-  const exists = await pool.query(
+  const exists = await pool.query<{ 1: number }>(
     'SELECT 1 FROM tasks WHERE id = $1 AND graph_id = $2',
     [id, gid]
   );
   if (exists.rows.length === 0) return res.status(404).json({ error: 'not found' });
 
-  const result = await pool.query(
+  const result = await pool.query<TaskRow>(
     `WITH RECURSIVE chain AS (
       SELECT source_id AS id FROM edges
       WHERE target_id = $1 AND type = 'dependency' AND graph_id = $2
@@ -455,15 +467,15 @@ router.get('/:id/blockers', validateId, async (req, res) => {
 // the moment its last blocker finishes; transitive unblocking happens as
 // each level resolves). Use this to answer "if I finish review of X, what
 // opens up?"
-router.get('/:id/unblocks', validateId, async (req, res) => {
+router.get<{ gid: string; id: string }>('/:id/unblocks', validateId, async (req, res) => {
   const { gid, id } = req.params;
-  const exists = await pool.query(
+  const exists = await pool.query<{ 1: number }>(
     'SELECT 1 FROM tasks WHERE id = $1 AND graph_id = $2',
     [id, gid]
   );
   if (exists.rows.length === 0) return res.status(404).json({ error: 'not found' });
 
-  const result = await pool.query(
+  const result = await pool.query<TaskRow>(
     `SELECT t.* FROM tasks t
      JOIN edges parent_edge
        ON parent_edge.target_id = t.id
@@ -488,15 +500,15 @@ router.get('/:id/unblocks', validateId, async (req, res) => {
 });
 
 // Ancestors = all dependents (things that depend on this task being done)
-router.get('/:id/ancestors', validateId, async (req, res) => {
+router.get<{ gid: string; id: string }>('/:id/ancestors', validateId, async (req, res) => {
   const { gid, id } = req.params;
-  const exists = await pool.query(
+  const exists = await pool.query<{ 1: number }>(
     'SELECT 1 FROM tasks WHERE id = $1 AND graph_id = $2',
     [id, gid]
   );
   if (exists.rows.length === 0) return res.status(404).json({ error: 'not found' });
 
-  const result = await pool.query(
+  const result = await pool.query<TaskRow>(
     `WITH RECURSIVE ancestors AS (
       SELECT target_id AS id FROM edges
       WHERE source_id = $1 AND type = 'dependency' AND graph_id = $2

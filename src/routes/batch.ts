@@ -1,10 +1,17 @@
 import { Router } from 'express';
+import type { PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
 import { withTx } from '../db.ts';
 import { parseMarkdown, serializeMarkdown, validateMeta, applyDefaults } from '../markdown.ts';
+import type { TaskMeta } from '../markdown.ts';
 import { mergeFields } from '../merge.ts';
+import type { MergeContext } from '../merge.ts';
 import { flattenTask, unflattenTask } from '../taskFields.ts';
-import { normalizeMeta, flattenEdge, unflattenEdge, resolveEdgeKind } from './edges.js';
+import { normalizeMeta, flattenEdge, unflattenEdge, resolveEdgeKind } from './edges.ts';
+import type { EdgePurpose, EdgeType } from '../edgePurpose.ts';
+import { isErrorWithCode } from '../errors.ts';
+import { isRecord, requestBody } from '../http/requestBody.ts';
+import type { EdgeRow, TaskRow } from '../db/rows.ts';
 
 // Batch upsert (E14.1) — write many nodes + edges in ONE transactional call.
 // Built for dynamic-workflow write-back: an orchestrator commits a whole round
@@ -20,7 +27,7 @@ import { normalizeMeta, flattenEdge, unflattenEdge, resolveEdgeKind } from './ed
 //      additions can be inspected/undone in one query.
 // Embedding is intentionally NOT done here: task writes fire the same
 // pg_notify('graph_change') trigger every other write path uses, and the chunk
-// indexer (src/search/indexer.js) drains them serially off the request path —
+// indexer (src/search/indexer.ts) drains them serially off the request path —
 // its comment explicitly anticipates "future bulk imports". Keeping it that way
 // makes this endpoint additive and request-latency-free.
 
@@ -46,19 +53,22 @@ const PROTECTED_EDGE_KEYS = ['meta.color', 'meta.curve'];
 // Order-independent deep stringify, so an idempotent re-run that produces
 // semantically identical meta/body is detected as unchanged even when JSONB or
 // frontmatter key order differs from what's stored.
-function stableStringify(v) {
+function stableStringify(v: unknown): string {
   if (v === null || typeof v !== 'object') return JSON.stringify(v ?? null);
   if (Array.isArray(v)) return '[' + v.map(stableStringify).join(',') + ']';
-  return '{' + Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + stableStringify(v[k])).join(',') + '}';
+  const record = isRecord(v) ? v : {};
+  return '{' + Object.keys(record).sort().map((k) => JSON.stringify(k) + ':' + stableStringify(record[k])).join(',') + '}';
 }
-function valueEqual(a, b) {
+function valueEqual(a: unknown, b: unknown): boolean {
   return stableStringify(a) === stableStringify(b);
 }
 
 // Carries the HTTP status + which item tripped, so the catch block can answer
 // with the same {error, failedAt} shape /edges/bulk uses.
 class BatchError extends Error {
-  constructor(status, message, failedAt) {
+  status: number;
+  failedAt: { kind: 'node' | 'edge'; index: number } | undefined;
+  constructor(status: number, message: string, failedAt?: { kind: 'node' | 'edge'; index: number }) {
     super(message);
     this.name = 'BatchError';
     this.status = status;
@@ -69,8 +79,8 @@ class BatchError extends Error {
 // Does adding/keeping source→target as a dependency close a loop? (Identical
 // recursive-CTE to the edges route, run over the post-upsert committed-in-txn
 // state.) "Does target reach source via dependency edges in this graph?"
-async function wouldCycle(client, gid, sourceId, targetId) {
-  const r = await client.query(
+async function wouldCycle(client: PoolClient, gid: string, sourceId: number, targetId: number): Promise<boolean> {
+  const r = await client.query<{ 1: number }>(
     `WITH RECURSIVE chain AS (
        SELECT target_id AS node FROM edges
         WHERE source_id = $1 AND type = 'dependency' AND graph_id = $3
@@ -88,15 +98,24 @@ async function wouldCycle(client, gid, sourceId, targetId) {
 // Resolve an edge endpoint that may be a numeric task id (existing node) or a
 // string external_id (a node upserted in this same batch, or a pre-existing
 // node carrying that external_id). Verifies the resolved id is in this graph.
-async function resolveEndpoint(client, gid, extToId, ref, idx) {
-  let id = null;
+// The ref value is unchecked request data; every arm either resolves it to a
+// number or throws a BatchError carrying the input index.
+async function resolveEndpoint(
+  client: PoolClient,
+  gid: string,
+  extToId: Map<string, number>,
+  ref: unknown,
+  idx: number,
+): Promise<number> {
+  let id: number | null = null;
   if (typeof ref === 'number' && Number.isInteger(ref)) {
     id = ref;
   } else if (typeof ref === 'string') {
-    if (extToId.has(ref)) {
-      id = extToId.get(ref);
+    const resolved = extToId.get(ref);
+    if (resolved !== undefined) {
+      id = resolved;
     } else {
-      const r = await client.query(
+      const r = await client.query<{ id: number }>(
         'SELECT id FROM tasks WHERE graph_id = $1 AND external_id = $2',
         [gid, ref],
       );
@@ -114,7 +133,7 @@ async function resolveEndpoint(client, gid, extToId, ref, idx) {
       index: idx,
     });
   }
-  const chk = await client.query('SELECT 1 FROM tasks WHERE id = $1 AND graph_id = $2', [id, gid]);
+  const chk = await client.query<{ 1: number }>('SELECT 1 FROM tasks WHERE id = $1 AND graph_id = $2', [id, gid]);
   if (chk.rows.length === 0) {
     throw new BatchError(400, `edge endpoint ${ref} is not a task in this graph`, {
       kind: 'edge',
@@ -124,9 +143,32 @@ async function resolveEndpoint(client, gid, extToId, ref, idx) {
   return id;
 }
 
-router.post('/', async (req, res) => {
+// A pre-validated node spec: `meta` is the defaulted bag (used for the CREATE
+// path + up-front validation), `rawMeta` is the un-defaulted writer side of
+// the merge (an OMITTED key stays undefined so protected keys survive).
+interface NodeSpec {
+  externalId: string;
+  meta: TaskMeta;
+  rawMeta: TaskMeta;
+  body: string;
+  baseContent: string | null;
+}
+
+// A pre-validated edge spec; endpoints stay unchecked until the txn resolves
+// them (they may be numeric ids or external_id strings).
+interface EdgeSpec {
+  source: unknown;
+  target: unknown;
+  type: EdgeType;
+  purpose: EdgePurpose;
+  meta: Record<string, unknown>;
+  externalId: string | null;
+  index: number;
+}
+
+router.post<{ gid: string }>('/', async (req, res) => {
   const { gid } = req.params;
-  const body = req.body || {};
+  const body = requestBody(req);
   const nodes = body.nodes ?? [];
   const edges = body.edges ?? [];
   const rawRunId = typeof body.run_id === 'string' ? body.run_id.trim() : '';
@@ -144,10 +186,10 @@ router.post('/', async (req, res) => {
     return res.status(400).json({ error: `edges must be ${MAX_EDGES} or fewer per call` });
 
   // ---- pre-validate node specs (fail fast with the offending index) ----
-  const nodeSpecs = [];
-  const seenExt = new Set();
+  const nodeSpecs: NodeSpec[] = [];
+  const seenExt = new Set<string>();
   for (let i = 0; i < nodes.length; i++) {
-    const n = nodes[i] || {};
+    const n = isRecord(nodes[i]) ? nodes[i] : {};
     const extId = typeof n.external_id === 'string' ? n.external_id.trim() : '';
     if (extId === '')
       return res
@@ -162,11 +204,12 @@ router.post('/', async (req, res) => {
         .status(400)
         .json({ error: `duplicate external_id "${extId}" within batch`, failedAt: { kind: 'node', index: i } });
     seenExt.add(extId);
-    if (typeof n.content !== 'string' || n.content === '')
+    const content = n.content;
+    if (typeof content !== 'string' || content === '')
       return res
         .status(400)
         .json({ error: 'each node needs content', failedAt: { kind: 'node', index: i } });
-    const parsed = parseMarkdown(n.content);
+    const parsed = parseMarkdown(content);
     if (parsed.frontmatterError)
       return res.status(400).json({
         error: `node frontmatter is not valid YAML — quote any title containing a colon, e.g. title: "Signal: ARR up" (${parsed.frontmatterError})`,
@@ -185,18 +228,18 @@ router.post('/', async (req, res) => {
   }
 
   // ---- pre-validate edge specs (shape only; endpoints resolved in the txn) ----
-  const edgeSpecs = [];
+  const edgeSpecs: EdgeSpec[] = [];
   for (let i = 0; i < edges.length; i++) {
-    const e = edges[i] || {};
+    const e = isRecord(edges[i]) ? edges[i] : {};
     if (e.source === undefined || e.source === null)
       return res.status(400).json({ error: 'edge source is required', failedAt: { kind: 'edge', index: i } });
     if (e.target === undefined || e.target === null)
       return res.status(400).json({ error: 'edge target is required', failedAt: { kind: 'edge', index: i } });
     const kind = resolveEdgeKind(e);
-    if (kind.error)
+    if ('error' in kind)
       return res.status(400).json({ error: kind.error, failedAt: { kind: 'edge', index: i } });
     const nm = normalizeMeta(e.meta || {});
-    if (nm.error) return res.status(400).json({ error: nm.error, failedAt: { kind: 'edge', index: i } });
+    if ('error' in nm) return res.status(400).json({ error: nm.error, failedAt: { kind: 'edge', index: i } });
     edgeSpecs.push({
       source: typeof e.source === 'string' ? e.source.trim() : e.source,
       target: typeof e.target === 'string' ? e.target.trim() : e.target,
@@ -210,7 +253,7 @@ router.post('/', async (req, res) => {
 
   try {
     const result = await withTx(async (client) => {
-      const og = await client.query('SELECT owner_user_id FROM graphs WHERE id = $1', [gid]);
+      const og = await client.query<{ owner_user_id: string | null }>('SELECT owner_user_id FROM graphs WHERE id = $1', [gid]);
       if (og.rows.length === 0) throw new BatchError(404, 'graph not found');
       const graphOwnerId = og.rows[0].owner_user_id ?? null;
 
@@ -218,7 +261,10 @@ router.post('/', async (req, res) => {
       // as the single + bulk edge routes do.
       await client.query('LOCK TABLE edges IN SHARE ROW EXCLUSIVE MODE');
 
-      const writerCtx = (currentRow, protectedKeys) => ({
+      const writerCtx = (
+        currentRow: { last_modified_by: string | null; last_modified_by_user: string | null },
+        protectedKeys: string[],
+      ): MergeContext => ({
         writerType: req.writerType,
         currentWriterType: currentRow.last_modified_by,
         writerOwnerId: req.user?.id ?? null,
@@ -228,8 +274,8 @@ router.post('/', async (req, res) => {
       });
 
       // ---- upsert nodes ----
-      const extToId = new Map();
-      const outNodes = [];
+      const extToId = new Map<string, number>();
+      const outNodes: Array<TaskRow & { _op: 'created' | 'updated' | 'unchanged' }> = [];
       let createdNodes = 0;
       let updatedNodes = 0;
       let unchangedNodes = 0;
@@ -239,14 +285,14 @@ router.post('/', async (req, res) => {
         // FOR UPDATE locks an existing row so a concurrent single-write PATCH
         // can't land between this read and our write (lost-update guard — the
         // edges table lock below doesn't serialize task writers).
-        const existing = await client.query(
+        const existing = await client.query<TaskRow>(
           'SELECT * FROM tasks WHERE graph_id = $1 AND external_id = $2 FOR UPDATE',
           [gid, spec.externalId],
         );
 
         if (existing.rows.length === 0) {
           const normalized = serializeMarkdown(spec.meta, spec.body);
-          const ins = await client.query(
+          const ins = await client.query<TaskRow>(
             `INSERT INTO tasks
                (graph_id, content, meta, external_id, run_id, last_modified_by, last_modified_by_user)
              VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
@@ -288,7 +334,7 @@ router.post('/', async (req, res) => {
             unchangedNodes++;
           } else {
             const normalized = serializeMarkdown(finalMeta, out.body);
-            const upd = await client.query(
+            const upd = await client.query<TaskRow>(
               `UPDATE tasks
                   SET content = $1, meta = $2, version = version + 1,
                       last_modified_by = $3, last_modified_by_user = $4, updated_at = NOW()
@@ -302,12 +348,12 @@ router.post('/', async (req, res) => {
       }
 
       // ---- resolve + upsert edges (idempotent on their endpoints) ----
-      const outEdges = [];
+      const outEdges: Array<EdgeRow & { _op: 'created' | 'updated' | 'unchanged' }> = [];
       let createdEdges = 0;
       let updatedEdges = 0;
       let unchangedEdges = 0;
 
-      const resolved = [];
+      const resolved: Array<EdgeSpec & { source_id: number; target_id: number }> = [];
       for (const spec of edgeSpecs) {
         const sourceId = await resolveEndpoint(client, gid, extToId, spec.source, spec.index);
         const targetId = await resolveEndpoint(client, gid, extToId, spec.target, spec.index);
@@ -322,12 +368,12 @@ router.post('/', async (req, res) => {
       for (const spec of resolved) {
         // An edge is identified by its endpoints (UNIQUE(source_id, target_id)),
         // so re-running a batch updates rather than 409s — the idempotent path.
-        const existing = await client.query(
+        const existing = await client.query<EdgeRow>(
           'SELECT * FROM edges WHERE graph_id = $1 AND source_id = $2 AND target_id = $3',
           [gid, spec.source_id, spec.target_id],
         );
         if (existing.rows.length === 0) {
-          const ins = await client.query(
+          const ins = await client.query<EdgeRow>(
             `INSERT INTO edges
                (graph_id, source_id, target_id, type, purpose, meta, external_id, run_id, last_modified_by, last_modified_by_user)
              VALUES ($1, $2, $3, $4::edge_type, $5, $6, $7, $8, $9, $10) RETURNING *`,
@@ -360,7 +406,7 @@ router.post('/', async (req, res) => {
             outEdges.push({ ...cur, _op: 'unchanged' });
             unchangedEdges++;
           } else {
-            const upd = await client.query(
+            const upd = await client.query<EdgeRow>(
               `UPDATE edges
                   SET type = $1::edge_type, purpose = $2, meta = $3, version = version + 1,
                       last_modified_by = $4, last_modified_by_user = $5
@@ -396,17 +442,17 @@ router.post('/', async (req, res) => {
 
     res.status(200).json(result);
   } catch (err) {
-    const failedAt = err.failedAt;
-    const respond = (status, message) => {
-      const out = { error: message };
+    const failedAt = err instanceof BatchError ? err.failedAt : undefined;
+    const respond = (status: number, message: string) => {
+      const out: { error: string; failedAt?: { kind: 'node' | 'edge'; index: number } } = { error: message };
       if (failedAt !== undefined) out.failedAt = failedAt;
       return res.status(status).json(out);
     };
     if (err instanceof BatchError) return respond(err.status, err.message);
-    if (err.code === '23505')
+    if (isErrorWithCode(err) && err.code === '23505')
       return respond(409, 'a node external_id or edge already exists (concurrent batch?)');
-    if (err.code === '23503') return respond(400, 'referenced task or graph does not exist');
-    if (err.code === '23514') return respond(400, 'a node or edge violated a constraint');
+    if (isErrorWithCode(err) && err.code === '23503') return respond(400, 'referenced task or graph does not exist');
+    if (isErrorWithCode(err) && err.code === '23514') return respond(400, 'a node or edge violated a constraint');
     throw err;
   }
 });

@@ -1,10 +1,10 @@
 import express from 'express';
 import { fileURLToPath } from 'url';
 import path from 'path';
-import graphsRouter from './routes/graphs.js';
-import tasksRouter from './routes/tasks.js';
-import edgesRouter from './routes/edges.js';
-import batchRouter from './routes/batch.js';
+import graphsRouter from './routes/graphs.ts';
+import tasksRouter from './routes/tasks.ts';
+import edgesRouter from './routes/edges.ts';
+import batchRouter from './routes/batch.ts';
 import graphViewRouter from './routes/graphView.ts';
 import presenceRouter from './routes/presence.ts';
 import membersRouter from './routes/members.ts';
