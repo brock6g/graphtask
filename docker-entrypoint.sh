@@ -12,7 +12,10 @@ if [ ! -s "$PGDATA/PG_VERSION" ]; then
 fi
 
 # Start Postgres in background, listening only on loopback
-su postgres -c "pg_ctl -D $PGDATA -l /var/log/postgresql.log -o \"-c listen_addresses='127.0.0.1'\" start -w"
+# /var/log is root-owned in the postgres image, so postgres cannot create the
+# log there and a fresh boot fails. Keep the pg_ctl log next to the data dir,
+# which initdb makes postgres-owned, instead.
+su postgres -c "pg_ctl -D $PGDATA -l $PGDATA/postgresql.log -o \"-c listen_addresses='127.0.0.1'\" start -w"
 
 # Create database and load schema
 su postgres -c "psql -tc \"SELECT 1 FROM pg_database WHERE datname='graphtask'\" | grep -q 1" \
@@ -26,5 +29,6 @@ ulimit -Sn 65535 2>/dev/null || ulimit -Sn "$(ulimit -Hn)" 2>/dev/null || true
 
 # Start the Node server
 export DATABASE_URL="postgresql://postgres@localhost/graphtask"
+export HOST="${HOST:-0.0.0.0}"
 export PORT="${PORT:-3000}"
 exec node /app/src/server.js

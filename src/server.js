@@ -7,6 +7,11 @@ import { warmupDefaultService } from './routes/search.js';
 
 const PORT = Number(process.env.PORT) || 3000;
 
+// Bind host: loopback by default (the gateway-supervised host deployment
+// expects it); the Docker image sets HOST=0.0.0.0 so the published port is
+// reachable (README's `docker compose up` → http://localhost:3000 contract).
+const HOST = process.env.HOST ?? '127.0.0.1';
+
 // Apply (idempotent) schema before accepting connections. Catches schema
 // drift on every restart — no more "users table missing" 500s after a
 // Phase B deploy that forgot the `psql -f db/schema.sql` step.
@@ -48,6 +53,6 @@ warmupDefaultService()
   .then(() => console.log(`[search-warmup] models warm in ${Math.round(performance.now() - warmT0)}ms`))
   .catch((err) => console.error('[search-warmup] failed —', err.message));
 
-app.listen(PORT, '127.0.0.1', () => {
-  console.log(`graphtask running on 127.0.0.1:${PORT}`);
+app.listen(PORT, HOST, () => {
+  console.log(`graphtask running on ${HOST}:${PORT}`);
 });
