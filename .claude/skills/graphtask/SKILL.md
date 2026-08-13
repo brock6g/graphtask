@@ -606,7 +606,7 @@ status: in_progress
 Grep src/auth/** for token reads.
 
 ## Findings so far
-- 4 call sites in src/auth/middleware.js read req.headers.authorization
+- 4 call sites in src/auth/middleware.ts read req.headers.authorization
 - 2 call sites in src/api/* call those middleware functions directly
 EOF
 )"
@@ -618,7 +618,7 @@ title: Audit current session-token usage
 status: review
 ---
 ## Findings
-6 call sites total — 4 in src/auth/middleware.js, 2 in src/api/users.js and src/api/projects.js.
+6 call sites total — 4 in src/auth/middleware.ts, 2 in src/api/users.js and src/api/projects.js.
 
 ## Suggested next step
 Replace the middleware-internal reads with a cookie-aware helper, then keep the api/* call sites unchanged (they go through the middleware anyway).

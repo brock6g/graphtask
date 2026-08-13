@@ -27,8 +27,8 @@ So the mental split to hold onto:
 
 | Question | Name | Who answers it | Where it lives in graphtask |
 |---|---|---|---|
-| "Who is this request from?" | **Authentication** (authN) | A pluggable provider (Clerk, or nothing) | `src/auth/index.js`, `clerk.js`, `none.js`, `middleware.js` |
-| "Can this person do this thing to this resource?" | **Authorization** (authZ) | **Your own code** | `src/auth/access.js`, `require.js`, every route handler |
+| "Who is this request from?" | **Authentication** (authN) | A pluggable provider (Clerk, or nothing) | `src/auth/index.ts`, `clerk.ts`, `none.ts`, `middleware.ts` |
+| "Can this person do this thing to this resource?" | **Authorization** (authZ) | **Your own code** | `src/auth/access.ts`, `require.ts`, every route handler |
 
 The rest of this document walks through both, but spends most of its time on
 the second one — because that's the part no library hands you.
@@ -40,7 +40,7 @@ the second one — because that's the part no library hands you.
 The single most useful design decision graphtask made: **authentication is a
 plugin with a tiny interface, and the rest of the app never imports it.**
 
-The adapter (`src/auth/index.js`) is chosen once at boot from an
+The adapter (`src/auth/index.ts`) is chosen once at boot from an
 `AUTH_PROVIDER` env var. Each adapter implements the same small contract:
 
 ```
@@ -70,7 +70,7 @@ single access check would change.
 
 ### The middleware that resolves identity
 
-One middleware, `verifyAuth` (`src/auth/middleware.js`), runs on every request
+One middleware, `verifyAuth` (`src/auth/middleware.ts`), runs on every request
 and attaches `req.user` (the identity) — or leaves it `null`. Three things
 worth copying:
 
@@ -124,10 +124,10 @@ Translated into the three inputs every access decision reads:
 > graphs" — unless it opts in with `{"allow_anonymous": true}` (what the web UI
 > sends for a signed-out user, who then auto-claims the graph on sign-in).
 > Authenticated callers and no-auth instances are unaffected. Enforced in
-> `src/routes/graphs.js`, gated on `authEnabled()` (`src/auth/index.js`).
+> `src/routes/graphs.ts`, gated on `authEnabled()` (`src/auth/index.ts`).
 
 And the three **capability levels** those inputs resolve to
-(`src/auth/access.js`):
+(`src/auth/access.ts`):
 
 | Capability | Means | Who gets it |
 |---|---|---|
@@ -236,7 +236,7 @@ too. Watch what happens when a read-only viewer tries to edit:
    user isn't baited into edits that will fail.
 3. Suppose the hint is stale, the user disabled JS, or someone's poking the API
    with `curl`. They issue the write anyway.
-4. The write hits `requireGraph('edit')` (`src/auth/require.js`) **before any
+4. The write hits `requireGraph('edit')` (`src/auth/require.ts`) **before any
    handler logic runs.** That middleware re-loads the graph from the database,
    re-loads the caller's membership, re-runs `canEdit`, and returns **403**.
    The optimistic edit dies at the boundary. Nothing is persisted.
@@ -408,14 +408,14 @@ document open, here's the transferable core:
 
 | Concern | File |
 |---|---|
-| Provider selector (the swappable boundary) | `src/auth/index.js` |
-| Clerk / no-auth adapters | `src/auth/clerk.js`, `src/auth/none.js` |
-| Identity resolution middleware | `src/auth/middleware.js` |
-| The access policy (the 3 predicates) | `src/auth/access.js` |
-| Per-route enforcement gate | `src/auth/require.js` |
-| Where gates are wired to routes | `src/app.js` |
-| Owner-only management routes | `src/routes/graphs.js` |
-| Members + invite-by-email | `src/routes/members.js`, `src/auth/pending_members.js` |
-| Agent (machine) tokens | `src/auth/agent_tokens.js`, `src/routes/me.js` |
+| Provider selector (the swappable boundary) | `src/auth/index.ts` |
+| Clerk / no-auth adapters | `src/auth/clerk.ts`, `src/auth/none.ts` |
+| Identity resolution middleware | `src/auth/middleware.ts` |
+| The access policy (the 3 predicates) | `src/auth/access.ts` |
+| Per-route enforcement gate | `src/auth/require.ts` |
+| Where gates are wired to routes | `src/app.ts` |
+| Owner-only management routes | `src/routes/graphs.ts` |
+| Members + invite-by-email | `src/routes/members.ts`, `src/auth/pending_members.ts` |
+| Agent (machine) tokens | `src/auth/agent_tokens.ts`, `src/routes/me.ts` |
 | Schema for all of the above | `db/schema.sql` |
 | Frontend read-only UX (the *courtesy* layer) | `public/app.js` (`applyReadOnlyState`, `authedFetch`) |

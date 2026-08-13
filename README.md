@@ -95,13 +95,13 @@ Postgres yourself and point the app at your local database.
 
 **Prerequisites**
 
-- **Node 22+** — the start script uses `node --env-file`, a Node 22 flag.
+- **Node 22.18+** — the start script uses `node --env-file`, and the server runs directly from strict TypeScript via Node's native type stripping (enabled by default from 22.18). No build step: `npm start` executes the `.ts` sources as-is.
 - **PostgreSQL 14+** — any modern version. No extensions to install by hand —
   the schema only uses the standard-contrib `pgcrypto` extension (bundled with
   stock Postgres) and creates it itself. All graph traversal runs as recursive
   CTEs.
 
-**Environment variables** (resolved in `src/db.js` / `src/server.js`, loaded
+**Environment variables** (resolved in `src/db.ts` / `src/server.ts`, loaded
 from `.env` by `npm start`)
 
 - `DATABASE_URL` — full Postgres connection string. Takes precedence over the
@@ -111,6 +111,8 @@ from `.env` by `npm start`)
 - If neither is set, falls back to `postgresql://postgres@localhost/graphtask`.
 - `PORT` _(optional, default `3000`)_ — port the Express server binds to on
   `127.0.0.1`.
+- `HOST` _(optional, default `127.0.0.1`)_ — interface the Express server binds
+  to; the Docker image sets it to `0.0.0.0` so the published port is reachable.
 - `AUTH_PROVIDER` _(optional, default `none`)_ — see [Authentication](#authentication).
 - `GRAPHTASK_UPLOAD_MAX_BYTES` _(optional, default `5242880` = 5 MB)_ — per-image
   upload cap in raw bytes. Images are stored as BYTEA inside the same Postgres
@@ -179,6 +181,11 @@ rather than assuming search is working fully.
 TEI/Modal endpoint) are the other options; see `.env.example`.
 
 **Tests**
+
+The server is strict TypeScript executed directly by Node — no build step, no
+loader. `npm run typecheck` checks the whole `src/` tree under full
+strictness, and `npm run check` runs typecheck + the full Vitest suite + the
+offline eval in one command.
 
 `npm test` (re)creates a `graphtask_test` database on your local Postgres at
 the start of each run (dropping any prior one). No extensions to install by
@@ -529,7 +536,7 @@ can stop here.
 
 ### Stack
 
-- Backend: Express 5 on Node 22, PostgreSQL (any modern version), `pg`, and `yaml`.
+- Backend: Express 5 on Node 22.18+, PostgreSQL (any modern version), `pg`, and `yaml`. The server is strict TypeScript run natively (no build step).
 - Frontend: Vanilla JS, Cytoscape.js, TOAST UI Editor, and CSS using a Flexoki
   dark palette. No build step.
 - Tests: Vitest and supertest.
@@ -564,7 +571,7 @@ public/
   style.css          app shell, sidebar, toolbar, palette, modal styles
 tests/               Vitest specs: graphs, tasks, edges, graph queries, db, api
 .claude/skills/graphtask/SKILL.md  agent playbook (Agent Skills standard)
-Dockerfile           Postgres 17 + Node 22 image
+Dockerfile           Postgres 17 + Node 22.18+ image (NodeSource setup_22.x, floor asserted at build)
 docker-entrypoint.sh initdb, loopback-only pg_hba, schema load, node start
 ```
 
@@ -1168,7 +1175,7 @@ that DB size grows with image use. Three knobs:
   single-user / small-team self-hosting that's usually fine; the orphan
   reaper on the roadmap is the long-term answer.
 
-There is no schema migration step for self-hosters — `src/db.js` applies
+There is no schema migration step for self-hosters — `src/db.ts` applies
 `db/schema.sql` on every boot and the `uploads` table is a `CREATE TABLE IF
 NOT EXISTS`, so pulling the new code and restarting is enough. Existing
 graphs / tasks / edges are untouched.
@@ -1206,7 +1213,7 @@ graphs / tasks / edges are untouched.
   per-process fd limit.
 - **Three-way merge for concurrent edits.** Tasks, edges, and graphs each
   carry a `version` and `last_modified_by` column. PATCH handlers do a
-  field-level merge in `src/merge.js` so two writers (human + agent, or
+  field-level merge in `src/merge.ts` so two writers (human + agent, or
   two tabs) touching different fields both land even when one is on a
   stale base. JSONB columns (`tasks.meta`, `edges.meta`, `graphs.settings`)
   are one-level flattened so different sub-keys count as disjoint fields.
@@ -1261,17 +1268,17 @@ graphs / tasks / edges are untouched.
 
 | Want to... | Look at |
 |---|---|
-| Change graph CRUD or sidebar | `src/routes/graphs.js`, sidebar block in `public/app.js` |
+| Change graph CRUD or sidebar | `src/routes/graphs.ts`, sidebar block in `public/app.js` |
 | Change node/edge visuals | Cytoscape `style` array in `public/app.js` |
 | Change toolbar markup | `#bottom-bar` in `public/index.html` |
 | Change toolbar state | `updateToolbar()` in `public/app.js` |
 | Add a keyboard shortcut | Global keydown handler in `public/app.js` |
-| Change task metadata | `src/markdown.js`, `src/routes/tasks.js`, `db/schema.sql` |
-| Change edge metadata | `src/routes/edges.js` and edge style/persistence in `public/app.js` |
+| Change task metadata | `src/markdown.ts`, `src/routes/tasks.ts`, `db/schema.sql` |
+| Change edge metadata | `src/routes/edges.ts` and edge style/persistence in `public/app.js` |
 | Change graph schema or trigger | `db/schema.sql` |
-| Change live-update behavior | `src/sse.js`, `openGraphEventStream` / `refreshFromEvent` / `followAgentEdit` in `public/app.js` |
+| Change live-update behavior | `src/sse.ts`, `openGraphEventStream` / `refreshFromEvent` / `followAgentEdit` in `public/app.js` |
 | Change agent skill content | `.claude/skills/graphtask/SKILL.md` |
-| Change report generation, reader mode, or its eval | `src/routes/reports.js`, `reportsAll.js`; reader view in `public/app.js`; `.claude/skills/graphtask/workflows/report.workflow.js`; `eval/report-faithfulness*.js` |
+| Change report generation, reader mode, or its eval | `src/routes/reports.ts`, `reportsAll.ts`; reader view in `public/app.js`; `.claude/skills/graphtask/workflows/report.workflow.js`; `eval/report-faithfulness*.js` |
 | Debug transient frontend state | Module-scope state in `public/app.js`: `activeGraphId`, `pendingNode`, `edgeCreation`, `edgeTypeEditing`, `statusEditing`, `colorPaletteState`, `_lazyCreatedGraphId` |
 
 ### Current Caveats
@@ -1298,7 +1305,7 @@ and benchmarks have their own design doc: [design/SEARCH.md](design/SEARCH.md).
 - [x] **Kanban view** — first multi-view lens; status columns, drag-to-PATCH,
   per-user view preference. (`public/app.js`)
 - [x] **Optimistic concurrency (OCC) + three-way merge** — `version` /
-  `last_modified_by` on tasks·edges·graphs, merge in `src/merge.js`. (See
+  `last_modified_by` on tasks·edges·graphs, merge in `src/merge.ts`. (See
   [Notable Decisions](#notable-decisions).)
 - [x] **Modular UI primitives** — `VIEWS` registry + `View` interface; per-view
   branching now dispatches through `activeView()`. (`public/app.js`; see [View
@@ -1308,7 +1315,7 @@ and benchmarks have their own design doc: [design/SEARCH.md](design/SEARCH.md).
 - [x] **Knowledge-base search (hybrid + graph)** —
   lexical(BM25)+dense(pgvector)→RRF→optional rerank→graph expansion; per-graph +
   cross-graph endpoints; embedding indexer + boot warmup (`src/search/`,
-  `src/routes/search.js`, `searchAll.js`). Architecture + benchmarks in
+  `src/routes/search.ts`, `searchAll.ts`). Architecture + benchmarks in
   [design/SEARCH.md](design/SEARCH.md).
 - [x] **Reports & reader mode (E16)** — one canonical human-readable report per
   graph (`reports` table, outside tasks/edges so writes never bump
@@ -1316,7 +1323,7 @@ and benchmarks have their own design doc: [design/SEARCH.md](design/SEARCH.md).
   `report.workflow.js` generator (map → draft sections in parallel → stitch →
   completeness critic) for large ones, and read in a client-only third canvas
   view with a cross-graph KB browser and staleness banner — zero graph writes
-  on toggle or read (`src/routes/reports.js`, `reportsAll.js`; reader mode in
+  on toggle or read (`src/routes/reports.ts`, `reportsAll.ts`; reader mode in
   `public/app.js`; design in [design/DESIGN.md](design/DESIGN.md#reader-mode-e16)).
   Report generation is gated on a faithfulness eval — citation validity,
   high-significance coverage, and LLM-judged grounding / status-fidelity /
