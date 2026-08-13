@@ -11,13 +11,26 @@
 // { error }. The filter is applied at READ time to choose what to SEED / RETURN
 // — never during traversal (see routes/context.js bridge rule).
 
+import { errorMessage } from './errors.ts';
+
 const COMPARATORS = new Set(['$eq', '$ne', '$gt', '$gte', '$lt', '$lte', '$in', '$nin']);
+
+type MetaRecord = Record<string, unknown>;
+type Matcher = (meta: MetaRecord) => boolean;
+
+function isRecord(value: unknown): value is MetaRecord {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isArray(value: unknown): value is unknown[] {
+  return Array.isArray(value);
+}
 
 // Order comparison. Numbers compare numerically; ISO-8601 datetime strings
 // compare chronologically (parse so offsets are honored, not just lexical);
 // two non-date strings compare lexically. Mixed/uncomparable types → null, so
 // an order operator yields no match (Mongo-like: incomparable ⇒ false).
-function compareValues(a, b) {
+function compareValues(a: unknown, b: unknown): number | null {
   if (typeof a === 'number' && typeof b === 'number') {
     return a < b ? -1 : a > b ? 1 : 0;
   }
@@ -30,7 +43,7 @@ function compareValues(a, b) {
   return null;
 }
 
-function valuesEqual(a, b) {
+function valuesEqual(a: unknown, b: unknown): boolean {
   return a === b;
 }
 
@@ -38,7 +51,7 @@ function valuesEqual(a, b) {
 // non-null, non-undefined value. Comparison/$in operators require presence;
 // $ne / $nin are the negations and therefore match an absent field (Mongo
 // semantics: "field != x" is true when the field isn't there).
-function present(meta, field) {
+function present(meta: MetaRecord, field: string): boolean {
   return (
     Object.prototype.hasOwnProperty.call(meta, field) &&
     meta[field] !== undefined &&
@@ -46,7 +59,7 @@ function present(meta, field) {
   );
 }
 
-function makeOpTest(field, op, operand) {
+function makeOpTest(field: string, op: string, operand: unknown): Matcher {
   switch (op) {
     case '$eq':
       return (m) => (present(m, field) ? valuesEqual(m[field], operand) : operand === null);
@@ -55,28 +68,34 @@ function makeOpTest(field, op, operand) {
     case '$gt':
       return (m) => present(m, field) && compareValues(m[field], operand) === 1;
     case '$gte':
-      return (m) => present(m, field) && [0, 1].includes(compareValues(m[field], operand));
+      return (m) => {
+        const cmp = compareValues(m[field], operand);
+        return present(m, field) && (cmp === 0 || cmp === 1);
+      };
     case '$lt':
       return (m) => present(m, field) && compareValues(m[field], operand) === -1;
     case '$lte':
-      return (m) => present(m, field) && [-1, 0].includes(compareValues(m[field], operand));
+      return (m) => {
+        const cmp = compareValues(m[field], operand);
+        return present(m, field) && (cmp === -1 || cmp === 0);
+      };
     case '$in':
-      if (!Array.isArray(operand)) throw new Error('$in requires an array');
+      if (!isArray(operand)) throw new Error('$in requires an array');
       return (m) => present(m, field) && operand.some((v) => valuesEqual(m[field], v));
     case '$nin':
-      if (!Array.isArray(operand)) throw new Error('$nin requires an array');
+      if (!isArray(operand)) throw new Error('$nin requires an array');
       return (m) => !(present(m, field) && operand.some((v) => valuesEqual(m[field], v)));
     default:
       throw new Error(`unknown operator "${op}"`);
   }
 }
 
-function compileFieldCond(field, cond) {
+function compileFieldCond(field: string, cond: unknown): Matcher {
   // Bare value → implicit $eq.
-  if (cond === null || typeof cond !== 'object' || Array.isArray(cond)) {
+  if (!isRecord(cond)) {
     return (m) => (present(m, field) ? valuesEqual(m[field], cond) : cond === null);
   }
-  const tests = [];
+  const tests: Matcher[] = [];
   for (const [op, operand] of Object.entries(cond)) {
     if (!COMPARATORS.has(op)) throw new Error(`unknown operator "${op}" for field "${field}"`);
     tests.push(makeOpTest(field, op, operand));
@@ -84,14 +103,14 @@ function compileFieldCond(field, cond) {
   return (m) => tests.every((t) => t(m));
 }
 
-function compileNode(nodeFilter) {
-  if (nodeFilter === null || typeof nodeFilter !== 'object' || Array.isArray(nodeFilter)) {
+function compileNode(nodeFilter: unknown): Matcher {
+  if (!isRecord(nodeFilter)) {
     throw new Error('filter must be an object');
   }
-  const tests = [];
+  const tests: Matcher[] = [];
   for (const [key, val] of Object.entries(nodeFilter)) {
     if (key === '$and' || key === '$or') {
-      if (!Array.isArray(val) || val.length === 0) throw new Error(`${key} requires a non-empty array`);
+      if (!isArray(val) || val.length === 0) throw new Error(`${key} requires a non-empty array`);
       const subs = val.map(compileNode);
       tests.push(key === '$and' ? (m) => subs.every((s) => s(m)) : (m) => subs.some((s) => s(m)));
     } else if (key.startsWith('$')) {
@@ -108,7 +127,9 @@ function compileNode(nodeFilter) {
  * Compile a filter object into a matcher. Absent/null filter → match-all.
  * @returns {{ match: (meta:object)=>boolean }} on success, or {{ error:string }}.
  */
-export function compileFilter(filter) {
+export function compileFilter(
+  filter: unknown,
+): { match: Matcher } | { error: string } {
   if (filter === undefined || filter === null) {
     return { match: () => true };
   }
@@ -116,7 +137,7 @@ export function compileFilter(filter) {
     const test = compileNode(filter);
     return { match: (meta) => test(meta || {}) };
   } catch (e) {
-    return { error: e.message };
+    return { error: errorMessage(e) };
   }
 }
 

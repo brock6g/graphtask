@@ -7,7 +7,7 @@
 
 import { Router } from 'express';
 import pool from '../db.ts';
-import { findSignedInconsistencies } from '../signedCycles.js';
+import { findSignedInconsistencies } from '../signedCycles.ts';
 
 const router = Router({ mergeParams: true });
 

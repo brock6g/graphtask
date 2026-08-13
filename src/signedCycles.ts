@@ -13,30 +13,76 @@
 
 const SIGNED_PURPOSES = new Set(['supports', 'contradicts']);
 
+// Either shape we get fed: PG rows ({source_id,target_id,purpose}) or
+// /graph-map rows ({source,target,purpose}).
+export interface SignedEdgeInput {
+  source?: number | string | null;
+  target?: number | string | null;
+  source_id?: number | string | null;
+  target_id?: number | string | null;
+  purpose: string;
+}
+
+export interface SignedCycleEdge {
+  source: number;
+  target: number;
+  purpose: 'supports' | 'contradicts';
+}
+
+export interface SignedCycle {
+  nodes: number[];
+  edges: SignedCycleEdge[];
+  length: number;
+  contradicts: number;
+  balanced: boolean;
+}
+
+export interface FindInconsistenciesOptions {
+  mode?: 'graph' | 'claim';
+  start?: number | null;
+  maxCycleLen?: number;
+  maxCycles?: number;
+  maxSteps?: number;
+}
+
+export interface InconsistencyResult {
+  inconsistencies: SignedCycle[];
+  truncated: boolean;
+  scanned: { nodes: number; edges: number };
+}
+
 // Build a directed adjacency: Map<source, Array<{to, contra}>>, contra=1 for a
-// `contradicts` edge, 0 for `supports`. Accepts PG rows ({source_id,target_id,
-// purpose}) and /graph-map rows ({source,target,purpose}).
-function buildSignedAdjacency(edges) {
-  const adj = new Map();
-  const nodes = new Set();
-  for (const e of edges || []) {
+// `contradicts` edge, 0 for `supports`.
+function buildSignedAdjacency(edges: readonly SignedEdgeInput[]): {
+  adj: Map<number, Array<{ to: number; contra: number }>>;
+  nodes: Set<number>;
+} {
+  const adj = new Map<number, Array<{ to: number; contra: number }>>();
+  const nodes = new Set<number>();
+  for (const e of edges) {
     const purpose = e.purpose;
     if (!SIGNED_PURPOSES.has(purpose)) continue;
     const s = Number(e.source ?? e.source_id);
     const t = Number(e.target ?? e.target_id);
     if (!Number.isFinite(s) || !Number.isFinite(t) || s === t) continue;
-    if (!adj.has(s)) adj.set(s, []);
-    adj.get(s).push({ to: t, contra: purpose === 'contradicts' ? 1 : 0 });
+    const list = adj.get(s);
+    const entry = { to: t, contra: purpose === 'contradicts' ? 1 : 0 };
+    if (list) list.push(entry);
+    else adj.set(s, [entry]);
     nodes.add(s);
     nodes.add(t);
   }
   return { adj, nodes };
 }
 
-function canonicalCycle(pathNodes, edgesOnPath, contradicts) {
+function canonicalCycle(
+  pathNodes: number[],
+  edgesOnPath: SignedCycleEdge[],
+  contradicts: number,
+): SignedCycle {
   return {
     nodes: pathNodes,
-    edges: edgesOnPath, // [{source, target, purpose}]
+    edges: edgesOnPath,
     length: edgesOnPath.length,
     contradicts,
     balanced: contradicts % 2 === 0,
@@ -46,16 +92,17 @@ function canonicalCycle(pathNodes, edgesOnPath, contradicts) {
 /**
  * Find signed inconsistencies (odd-contradicts directed cycles).
  *
- * @param {Array} edges  edge rows; only supports/contradicts are considered.
- * @param {Object} [opts]
- * @param {'graph'|'claim'} [opts.mode='graph']  graph-wide enumeration, or cycles through `start`.
- * @param {number|null} [opts.start=null]        required for mode 'claim' (the node id).
- * @param {number} [opts.maxCycleLen=6]          max edges in a reported cycle.
- * @param {number} [opts.maxCycles=50]           cap on reported cycles.
- * @param {number} [opts.maxSteps=200000]        DFS-step budget (deterministic stand-in for a time budget).
- * @returns {{ inconsistencies:Array, truncated:boolean, scanned:{nodes:number,edges:number} }}
+ * @param edges  edge rows; only supports/contradicts are considered.
+ * @param opts.mode  'graph' (graph-wide enumeration) or 'claim' (cycles through `start`).
+ * @param opts.start required for mode 'claim' (the node id).
+ * @param opts.maxCycleLen max edges in a reported cycle.
+ * @param opts.maxCycles cap on reported cycles.
+ * @param opts.maxSteps DFS-step budget (deterministic stand-in for a time budget).
  */
-export function findSignedInconsistencies(edges, opts = {}) {
+export function findSignedInconsistencies(
+  edges: readonly SignedEdgeInput[],
+  opts: FindInconsistenciesOptions = {},
+): InconsistencyResult {
   const {
     mode = 'graph',
     start = null,
@@ -65,23 +112,24 @@ export function findSignedInconsistencies(edges, opts = {}) {
   } = opts;
 
   const { adj, nodes } = buildSignedAdjacency(edges);
-  const inconsistencies = [];
+  const inconsistencies: SignedCycle[] = [];
   let truncated = false;
   let steps = 0;
   let edgeCount = 0;
   for (const list of adj.values()) edgeCount += list.length;
 
-  const purposeOf = (contra) => (contra === 1 ? 'contradicts' : 'supports');
+  const purposeOf = (contra: number): 'contradicts' | 'supports' =>
+    contra === 1 ? 'contradicts' : 'supports';
 
   // DFS that walks directed signed edges from `origin`, closing cycles back to
   // it. `minNode` (graph mode) keeps `origin` the smallest id in any cycle, so
   // each directed cycle is enumerated exactly once (rotation-dedup, Johnson-style).
-  function walk(origin, minNode) {
-    const path = [origin];
-    const onPath = new Set([origin]);
-    const edgesOnPath = [];
+  function walk(origin: number, minNode: number | null): void {
+    const path: number[] = [origin];
+    const onPath = new Set<number>([origin]);
+    const edgesOnPath: SignedCycleEdge[] = [];
 
-    const dfs = (node, contradicts) => {
+    const dfs = (node: number, contradicts: number): void => {
       if (inconsistencies.length >= maxCycles) {
         truncated = true;
         return;

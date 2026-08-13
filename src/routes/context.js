@@ -21,7 +21,7 @@ import { parseMarkdown } from '../markdown.ts';
 import { EDGE_TYPES } from '../search/types.ts';
 import { buildNeighborhood } from '../search/contextPack.ts';
 import { serviceForRequest } from './search.js';
-import { compileFilter } from '../metaFilter.js';
+import { compileFilter } from '../metaFilter.ts';
 
 const router = Router({ mergeParams: true });
 

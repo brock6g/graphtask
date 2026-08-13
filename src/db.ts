@@ -20,8 +20,7 @@ export async function applySchema(targetPool: Pool): Promise<void> {
 }
 
 // Exported for modules that need their own dedicated connection to the same
-// database (the search indexer's LISTEN client; src/sse.ts predates the export
-// and keeps its local copy).
+// database (the search indexer's LISTEN client; the SSE listener).
 export function resolveConnectionString(): string {
   if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
   const bootstrap = process.env.PG_BOOTSTRAP_URL;

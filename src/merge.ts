@@ -16,35 +16,66 @@
 //                         Otherwise last-write-wins.
 //         human-vs-human: writer wins (last-write-wins per field).
 
-function deepEqual(a, b) {
+export type FlatFields = Record<string, unknown>;
+
+export interface MergeContext {
+  // The writer kinds the policy understands; anything else (or absent — the
+  // context object itself defaults to `{}`) falls through to last-write-wins.
+  writerType?: 'human' | 'agent' | null;
+  currentWriterType?: 'human' | 'agent' | null;
+  writerOwnerId?: string | null;
+  currentOwnerId?: string | null;
+  graphOwnerId?: string | null;
+  protectedFromAgentRemoval?: string[];
+}
+
+export function deepEqual(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (a == null || b == null) return false;
   if (typeof a !== 'object' || typeof b !== 'object') return false;
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
+// Object.entries needs a string-keyed view; every call site hands us plain
+// objects (PG rows, flattenTask/flattenEdge results). Narrow once so the
+// entries overload returns [string, unknown][] instead of [string, any][].
+function isRecord(value: unknown): value is FlatFields {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
 // Promote one level of a nested column (a JSONB like `meta` or `settings`)
 // into top-level keys of the form `<column>.<subkey>`. Lets mergeFields treat
 // two writers touching different keys inside the same JSONB as disjoint
 // edits, instead of seeing the JSONB as one same-field collision.
-export function flattenJsonb(row, columnName) {
-  const flat = {};
-  for (const [k, v] of Object.entries(row || {})) {
+export function flattenJsonb(
+  row: FlatFields | null | undefined,
+  columnName: string,
+): FlatFields {
+  const flat: FlatFields = {};
+  const rowEntries = isRecord(row) ? Object.entries(row) : [];
+  for (const [k, v] of rowEntries) {
     if (k === columnName) continue;
     flat[k] = v;
   }
-  const nested = (row && row[columnName]) || {};
-  for (const [k, v] of Object.entries(nested)) {
+  // The nested column value is always an object here (schema CHECK for
+  // settings; object-shaped write paths for meta); absent → no nested keys.
+  const nestedValue = row?.[columnName];
+  const nestedEntries = isRecord(nestedValue) ? Object.entries(nestedValue) : [];
+  for (const [k, v] of nestedEntries) {
     flat[`${columnName}.${k}`] = v;
   }
   return flat;
 }
 
-export function unflattenJsonb(flat, columnName) {
-  const out = {};
-  const nested = {};
+export function unflattenJsonb(
+  flat: FlatFields | null | undefined,
+  columnName: string,
+): FlatFields {
+  const out: FlatFields = {};
+  const nested: FlatFields = {};
   const prefix = `${columnName}.`;
-  for (const [k, v] of Object.entries(flat || {})) {
+  const flatEntries = isRecord(flat) ? Object.entries(flat) : [];
+  for (const [k, v] of flatEntries) {
     if (k.startsWith(prefix)) {
       nested[k.slice(prefix.length)] = v;
     } else {
@@ -55,7 +86,12 @@ export function unflattenJsonb(flat, columnName) {
   return out;
 }
 
-export function mergeFields(base, writerEdit, current, ctx = {}) {
+export function mergeFields(
+  base: FlatFields | null | undefined,
+  writerEdit: FlatFields | null | undefined,
+  current: FlatFields | null | undefined,
+  ctx: MergeContext = {},
+): { merged: FlatFields; conflicts: string[] } {
   const {
     writerType,
     currentWriterType,
@@ -64,11 +100,11 @@ export function mergeFields(base, writerEdit, current, ctx = {}) {
     graphOwnerId = null,
     protectedFromAgentRemoval = [],
   } = ctx;
-  const protectedKeys = new Set(protectedFromAgentRemoval);
-  const merged = { ...current };
-  const conflicts = [];
+  const protectedKeys = new Set<string>(protectedFromAgentRemoval);
+  const merged: FlatFields = { ...current };
+  const conflicts: string[] = [];
 
-  const allKeys = new Set([
+  const allKeys = new Set<string>([
     ...Object.keys(base || {}),
     ...Object.keys(writerEdit || {}),
     ...Object.keys(current || {}),

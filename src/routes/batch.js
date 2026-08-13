@@ -2,7 +2,8 @@ import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import { withTx } from '../db.ts';
 import { parseMarkdown, serializeMarkdown, validateMeta, applyDefaults } from '../markdown.ts';
-import { mergeFields } from '../merge.js';
+import { mergeFields } from '../merge.ts';
+import { flattenTask, unflattenTask } from '../taskFields.ts';
 import { normalizeMeta, flattenEdge, unflattenEdge, resolveEdgeKind } from './edges.js';
 
 // Batch upsert (E14.1) — write many nodes + edges in ONE transactional call.
@@ -52,19 +53,6 @@ function stableStringify(v) {
 }
 function valueEqual(a, b) {
   return stableStringify(a) === stableStringify(b);
-}
-
-// Tasks store {meta, body} in one markdown blob; flatten to a single object so
-// mergeFields can resolve frontmatter keys and the body as independent fields.
-const BODY_KEY = '__body__';
-function flattenTask(meta, body) {
-  return { ...meta, [BODY_KEY]: body };
-}
-function unflattenTask(flat) {
-  const meta = { ...flat };
-  const body = meta[BODY_KEY] || '';
-  delete meta[BODY_KEY];
-  return { meta, body };
 }
 
 // Carries the HTTP status + which item tripped, so the catch block can answer

@@ -8,7 +8,7 @@
 // Writer id comes from X-Writer-Id (set by writerType middleware); without
 // it we 400 the same way the presence route does.
 import { Router } from 'express';
-import * as selectionState from '../selectionState.js';
+import * as selectionState from '../selectionState.ts';
 
 const router = Router({ mergeParams: true });
 

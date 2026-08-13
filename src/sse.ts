@@ -3,9 +3,13 @@
 // op })` on every task/edge insert/update/delete; we fan those out to any
 // browser subscribed to that graph's /events endpoint.
 import pg from 'pg';
+import type { ServerResponse } from 'node:http';
 
-const subscribers = new Map(); // graphId → Set<Response>
-let listenClient = null;
+import { errorMessage } from './errors.ts';
+import { resolveConnectionString } from './db.ts';
+
+const subscribers = new Map<string, Set<ServerResponse>>(); // graphId → Set<Response>
+let listenClient: pg.Client | null = null;
 let restartPending = false;
 
 // Cap concurrent SSE connections to stay safely below the process fd ceiling
@@ -15,43 +19,37 @@ let restartPending = false;
 const MAX_CONNECTIONS = Number(process.env.SSE_MAX_CONNECTIONS) || 8888;
 let activeConnections = 0;
 
-export function tryReserveSlot() {
+export function tryReserveSlot(): boolean {
   if (activeConnections >= MAX_CONNECTIONS) return false;
   activeConnections++;
   return true;
 }
 
-export function releaseSlot() {
+export function releaseSlot(): void {
   if (activeConnections > 0) activeConnections--;
 }
 
-export function getActiveConnectionCount() {
+export function getActiveConnectionCount(): number {
   return activeConnections;
 }
 
-function getConnectionString() {
-  if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
-  const bootstrap = process.env.PG_BOOTSTRAP_URL;
-  const dbName = process.env.DATABASE_NAME;
-  if (bootstrap && dbName) {
-    const u = new URL(bootstrap);
-    u.pathname = `/${dbName}`;
-    return u.toString();
-  }
-  return 'postgresql://postgres@localhost/graphtask';
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-async function startListener() {
+async function startListener(): Promise<void> {
   if (listenClient) return;
-  const client = new pg.Client({ connectionString: getConnectionString() });
+  const client = new pg.Client({ connectionString: resolveConnectionString() });
 
   client.on('notification', (msg) => {
     if (msg.channel !== 'graph_change' || !msg.payload) return;
-    let payload;
+    let payload: unknown;
     try { payload = JSON.parse(msg.payload); } catch { return; }
-    const set = subscribers.get(payload.graph_id);
+    const rec = isRecord(payload) ? payload : null;
+    if (!rec || typeof rec.graph_id !== 'string') return;
+    const set = subscribers.get(rec.graph_id);
     if (!set || set.size === 0) return;
-    const frame = `data: ${JSON.stringify(payload)}\n\n`;
+    const frame = `data: ${JSON.stringify(rec)}\n\n`;
     for (const res of set) {
       try { res.write(frame); } catch {}
     }
@@ -66,7 +64,9 @@ async function startListener() {
       restartPending = true;
       setTimeout(() => {
         restartPending = false;
-        startListener().catch((e) => console.error('[sse] reconnect failed:', e.message));
+        startListener().catch((e: unknown) =>
+          console.error('[sse] reconnect failed:', errorMessage(e)),
+        );
       }, 2000);
     }
   });
@@ -77,13 +77,13 @@ async function startListener() {
   console.log('[sse] listening on graph_change');
 }
 
-export function startSse() {
-  startListener().catch((err) => {
-    console.error('[sse] failed to start listener:', err.message);
+export function startSse(): void {
+  startListener().catch((err: unknown) => {
+    console.error('[sse] failed to start listener:', errorMessage(err));
   });
 }
 
-export function subscribe(graphId, res) {
+export function subscribe(graphId: string, res: ServerResponse): void {
   let set = subscribers.get(graphId);
   if (!set) {
     set = new Set();
@@ -92,7 +92,7 @@ export function subscribe(graphId, res) {
   set.add(res);
 }
 
-export function unsubscribe(graphId, res) {
+export function unsubscribe(graphId: string, res: ServerResponse): void {
   const set = subscribers.get(graphId);
   if (!set) return;
   set.delete(res);
@@ -103,7 +103,7 @@ export function unsubscribe(graphId, res) {
 // Used by the presence module (in-memory, not DB-backed) to broadcast
 // announce/depart/rename, and by membership-change routes (graph_members
 // has no DB trigger). Payload is sent as the JSON body of one SSE frame.
-export function broadcastGraphEvent(graphId, payload) {
+export function broadcastGraphEvent(graphId: string, payload: unknown): void {
   const set = subscribers.get(graphId);
   if (!set || set.size === 0) return;
   const frame = `data: ${JSON.stringify(payload)}\n\n`;

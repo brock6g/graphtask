@@ -280,7 +280,7 @@ describe('presence routes (HTTP)', () => {
 
 describe('presence SSE broadcast', () => {
   it('subscribed clients receive presence frames for announce, rename, depart', async () => {
-    const { subscribe, unsubscribe } = await import('../src/sse.js');
+    const { subscribe, unsubscribe } = await import('../src/sse.ts');
     const frames = [];
     // Minimal Response-like object that the broadcast helper writes SSE frames to.
     const fakeRes = { write: (chunk) => frames.push(String(chunk)) };
@@ -306,7 +306,7 @@ describe('presence SSE broadcast', () => {
   });
 
   it('subscribed clients receive a presence frame from implicit touch (write)', async () => {
-    const { subscribe, unsubscribe } = await import('../src/sse.js');
+    const { subscribe, unsubscribe } = await import('../src/sse.ts');
     const frames = [];
     const fakeRes = { write: (chunk) => frames.push(String(chunk)) };
     subscribe(gid, fakeRes);

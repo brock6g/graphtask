@@ -1,4 +1,4 @@
-// Ephemeral, process-local per-writer selection state. Mirrors presence.js:
+// Ephemeral, process-local per-writer selection state. Mirrors presence.ts:
 // in-memory only, keyed by graphId then writerId. The SSE layer subscribes
 // via `onChange` and fans events out to browser viewers so they can render
 // peer outlines and labeled cursors in real time.
@@ -16,10 +16,49 @@
 const RATE_LIMIT_MS = 50;
 const MAX_IDS = 500;
 
-const state = new Map();
-const listeners = new Set();
+export type SelectionAnchorKind = 'node' | 'edge';
 
-function getOrCreateGraph(graphId) {
+export interface SelectionAnchor {
+  kind: SelectionAnchorKind;
+  id: number;
+}
+
+export interface SelectionState {
+  node_ids: number[];
+  edge_ids: number[];
+  editing: SelectionAnchor | null;
+  cursor_anchor: SelectionAnchor | null;
+  updated_at: number;
+}
+
+export type SelectionEventOp = 'changed' | 'cleared';
+
+export type SelectionChangePayload = { writer_id: string } & SelectionState;
+export type SelectionClearedPayload = { writer_id: string };
+
+export type SelectionListener = (
+  graphId: string,
+  op: SelectionEventOp,
+  payload: SelectionChangePayload | SelectionClearedPayload,
+) => void;
+
+// Pre-validation input contract: values come straight from a request body and
+// are narrowed by the sanitizers below before anything is stored.
+export interface SelectionInput {
+  node_ids?: unknown;
+  edge_ids?: unknown;
+  editing?: unknown;
+  cursor_anchor?: unknown;
+}
+
+const state = new Map<string, Map<string, SelectionState>>();
+const listeners = new Set<SelectionListener>();
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object';
+}
+
+function getOrCreateGraph(graphId: string): Map<string, SelectionState> {
   let m = state.get(graphId);
   if (!m) {
     m = new Map();
@@ -28,15 +67,19 @@ function getOrCreateGraph(graphId) {
   return m;
 }
 
-function notify(graphId, op, payload) {
+function notify(
+  graphId: string,
+  op: SelectionEventOp,
+  payload: SelectionChangePayload | SelectionClearedPayload,
+): void {
   for (const fn of listeners) {
     try { fn(graphId, op, payload); } catch {}
   }
 }
 
-function sanitizeIdArray(value) {
+function sanitizeIdArray(value: unknown): number[] {
   if (!Array.isArray(value)) return [];
-  const out = [];
+  const out: number[] = [];
   for (const v of value) {
     const n = typeof v === 'number' ? v : Number(v);
     if (Number.isFinite(n) && Number.isInteger(n) && n > 0) out.push(n);
@@ -45,16 +88,21 @@ function sanitizeIdArray(value) {
   return out;
 }
 
-function sanitizeAnchor(value) {
-  if (!value || typeof value !== 'object') return null;
-  const kind = value.kind === 'edge' ? 'edge' : value.kind === 'node' ? 'node' : null;
+function sanitizeAnchor(value: unknown): SelectionAnchor | null {
+  if (!isRecord(value)) return null;
+  const kind: SelectionAnchorKind | null =
+    value.kind === 'edge' ? 'edge' : value.kind === 'node' ? 'node' : null;
   if (!kind) return null;
   const id = typeof value.id === 'number' ? value.id : Number(value.id);
   if (!Number.isFinite(id) || !Number.isInteger(id) || id <= 0) return null;
   return { kind, id };
 }
 
-export function setSelection(graphId, writerId, payload) {
+export function setSelection(
+  graphId: string,
+  writerId: string,
+  payload: SelectionInput | null | undefined,
+): SelectionState | null {
   if (!graphId || !writerId) return null;
   const m = getOrCreateGraph(graphId);
   const prev = m.get(writerId);
@@ -63,7 +111,7 @@ export function setSelection(graphId, writerId, payload) {
   // selecting a long range fires per-element events). Drop anything closer
   // than RATE_LIMIT_MS to the previous accepted update.
   if (prev && now - prev.updated_at < RATE_LIMIT_MS) return prev;
-  const next = {
+  const next: SelectionState = {
     node_ids: sanitizeIdArray(payload?.node_ids),
     edge_ids: sanitizeIdArray(payload?.edge_ids),
     editing: sanitizeAnchor(payload?.editing),
@@ -75,7 +123,7 @@ export function setSelection(graphId, writerId, payload) {
   return next;
 }
 
-export function clearSelection(graphId, writerId) {
+export function clearSelection(graphId: string, writerId: string): boolean {
   const m = state.get(graphId);
   if (!m) return false;
   if (!m.has(writerId)) return false;
@@ -85,7 +133,7 @@ export function clearSelection(graphId, writerId) {
   return true;
 }
 
-export function getSnapshot(graphId) {
+export function getSnapshot(graphId: string): SelectionChangePayload[] {
   const m = state.get(graphId);
   if (!m) return [];
   return Array.from(m.entries()).map(([writerId, sel]) => ({
@@ -94,11 +142,11 @@ export function getSnapshot(graphId) {
   }));
 }
 
-export function onChange(listener) {
+export function onChange(listener: SelectionListener): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
 
-export function _resetForTest() {
+export function _resetForTest(): void {
   state.clear();
 }

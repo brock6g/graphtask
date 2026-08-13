@@ -1,22 +1,9 @@
 import { Router } from 'express';
 import pool, { withTx } from '../db.ts';
 import { parseMarkdown, serializeMarkdown, validateMeta, applyDefaults } from '../markdown.ts';
-import { mergeFields } from '../merge.js';
+import { mergeFields } from '../merge.ts';
+import { flattenTask, unflattenTask } from '../taskFields.ts';
 import { requireIntegerParam } from './_validate.js';
-
-// Tasks store frontmatter (meta) + body in a single markdown blob. To do
-// field-level three-way merge, we flatten {meta, body} into one object.
-// Using a non-conventional key for body to avoid colliding with any meta key.
-const BODY_KEY = '__body__';
-function flattenTask(meta, body) {
-  return { ...meta, [BODY_KEY]: body };
-}
-function unflattenTask(flat) {
-  const meta = { ...flat };
-  const body = meta[BODY_KEY] || '';
-  delete meta[BODY_KEY];
-  return { meta, body };
-}
 
 // mergeParams so :gid from the parent mount is visible here.
 const router = Router({ mergeParams: true });

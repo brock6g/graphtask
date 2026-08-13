@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { mergeFields } from '../src/merge.js';
+import { mergeFields } from '../src/merge.ts';
 
 describe('mergeFields', () => {
   it('writer-only change applies writer value', () => {

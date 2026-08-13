@@ -10,7 +10,11 @@ import request from 'supertest';
 import { getTestPool, TEST_URL } from './setup.js';
 import { _setAdapterForTests } from '../src/auth/index.ts';
 import { makeHeaderAuthAdapter } from './__support__/test_auth.js';
-import { subscribe, unsubscribe } from '../src/sse.js';
+// sse.ts imports db.ts (resolveConnectionString), so it must be loaded AFTER
+// beforeAll binds DATABASE_URL — a static import would create the DB pool
+// against the pre-beforeAll env. (See access.test.js's warning.)
+let subscribe;
+let unsubscribe;
 
 let app;
 let pool;
@@ -57,6 +61,7 @@ async function waitFor(pred, timeoutMs = 2000) {
 beforeAll(async () => {
   process.env.DATABASE_URL = TEST_URL;
   delete process.env.AUTH_PROVIDER;
+  ({ subscribe, unsubscribe } = await import('../src/sse.ts'));
   // Importing app.js runs startSse(), which opens the single LISTEN connection
   // against DATABASE_URL (set above to the test DB) — the connection our NOTIFY
   // must reach. That LISTEN connects asynchronously; a NOTIFY fired before it is

@@ -13,7 +13,7 @@ import { Router } from 'express';
 import pool from '../db.ts';
 import { requireGraph } from '../auth/require.ts';
 import { addPending, removePending } from '../auth/pending_members.ts';
-import { broadcastGraphEvent } from '../sse.js';
+import { broadcastGraphEvent } from '../sse.ts';
 
 const router = Router({ mergeParams: true });
 

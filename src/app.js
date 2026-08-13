@@ -23,13 +23,13 @@ import frontierRouter from './routes/frontier.js';
 import decisionsAtRiskRouter from './routes/decisionsAtRisk.js';
 import inconsistencyRouter from './routes/inconsistency.js';
 import structureRouter from './routes/structure.js';
-import { startSse, subscribe, unsubscribe, tryReserveSlot, releaseSlot, broadcastPresence } from './sse.js';
+import { startSse, subscribe, unsubscribe, tryReserveSlot, releaseSlot, broadcastPresence } from './sse.ts';
 import { writerType } from './writerType.ts';
 import { getAdapter } from './auth/index.ts';
 import { verifyAuth } from './auth/middleware.ts';
 import { requireGraph, requireGraphForMethod } from './auth/require.ts';
 import * as presence from './presence.ts';
-import * as selectionState from './selectionState.js';
+import * as selectionState from './selectionState.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();

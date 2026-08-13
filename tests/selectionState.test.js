@@ -1,4 +1,4 @@
-import * as selectionState from '../src/selectionState.js';
+import * as selectionState from '../src/selectionState.ts';
 
 beforeEach(() => {
   selectionState._resetForTest();

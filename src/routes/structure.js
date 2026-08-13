@@ -12,7 +12,7 @@
 
 import { Router } from 'express';
 import pool from '../db.ts';
-import { derivePlanRegions, ALL_PURPOSES, DEFAULT_PURPOSES } from '../planRegions.js';
+import { derivePlanRegions, ALL_PURPOSES, DEFAULT_PURPOSES } from '../planRegions.ts';
 
 const router = Router({ mergeParams: true });
 

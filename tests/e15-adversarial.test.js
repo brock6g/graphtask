@@ -6,8 +6,8 @@
 import request from 'supertest';
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import { getTestPool, TEST_URL } from './setup.js';
-import { compileFilter } from '../src/metaFilter.js';
-import { findSignedInconsistencies } from '../src/signedCycles.js';
+import { compileFilter } from '../src/metaFilter.ts';
+import { findSignedInconsistencies } from '../src/signedCycles.ts';
 
 let app;
 let pool;

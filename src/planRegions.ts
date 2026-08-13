@@ -22,15 +22,80 @@
 // on the far side is cut off from the work that feeds it. That is a real
 // plan-risk signal, which is what `seams` are for. Never auto-cut.
 
-const ALL_PURPOSES = ['required for', 'supports', 'contradicts', 'related to'];
-const DEFAULT_PURPOSES = ['required for'];
+export const ALL_PURPOSES = ['required for', 'supports', 'contradicts', 'related to'] as const;
+export const DEFAULT_PURPOSES = ['required for'] as const;
+export type PlanPurpose = (typeof ALL_PURPOSES)[number];
 
-// Normalize either shape we get fed: PG rows ({source_id,target_id,purpose}) or
-// /graph-map rows ({source,target,purpose}). Self-loops are dropped — they
-// carry no connectivity and would break the bridge DFS's parent-edge test.
-function normalizeEdges(edges, purposeSet) {
-  const out = [];
-  for (const e of edges || []) {
+// Either shape we get fed: PG rows ({source_id,target_id,purpose}) or
+// /graph-map rows ({source,target,purpose}).
+export interface PlanEdgeInput {
+  source?: number | string | null;
+  target?: number | string | null;
+  source_id?: number | string | null;
+  target_id?: number | string | null;
+  purpose: string;
+}
+
+export interface PlanNodeInput {
+  id: number;
+  title?: string | null;
+  status?: string | null;
+  confidence?: number | null;
+}
+
+export interface NormalizedEdge {
+  source: number;
+  target: number;
+  purpose: string;
+}
+
+export interface PlanRegionOptions {
+  purposes?: readonly string[];
+  minRegionSize?: number;
+}
+
+export interface RegionNodeSummary {
+  id: number;
+  title: string | null;
+  status: string | null;
+}
+
+export interface PlanRegion {
+  id: number;
+  size: number;
+  nodes: RegionNodeSummary[];
+  counts: Record<string, number>;
+  // Directed shape of the region: where it starts and what it delivers.
+  entry: number[];
+  exit: number[];
+  ready: number[];
+}
+
+export interface Seam {
+  source_id: number;
+  target_id: number;
+  purpose: string;
+  sideA: number;
+  sideB: number;
+  region: number | null;
+  regionSize: number | null;
+}
+
+export interface PlanRegionsResult {
+  regions: PlanRegion[];
+  seams: Seam[];
+  singletons: RegionNodeSummary[];
+  params: { purposes: readonly string[]; minRegionSize: number };
+}
+
+// Normalize either shape into {source,target,purpose}. Self-loops are dropped —
+// they carry no connectivity and would break the bridge DFS's parent-edge test.
+function normalizeEdges(
+  edges: readonly PlanEdgeInput[],
+  purposeSet: ReadonlySet<string>,
+): NormalizedEdge[] {
+  const out: NormalizedEdge[] = [];
+  for (const e of edges) {
     if (!purposeSet.has(e.purpose)) continue;
     const s = Number(e.source ?? e.source_id);
     const t = Number(e.target ?? e.target_id);
@@ -44,11 +109,17 @@ function normalizeEdges(edges, purposeSet) {
 // index is what makes the bridge DFS correct in the presence of parallel edges:
 // two edges between the same pair means neither is a bridge, and we can only
 // tell them apart by index.
-function buildAdjacency(edges) {
-  const adj = new Map();
-  const push = (a, b, i) => {
-    if (!adj.has(a)) adj.set(a, []);
-    adj.get(a).push({ to: b, idx: i });
+interface AdjEntry {
+  to: number;
+  idx: number;
+}
+
+function buildAdjacency(edges: readonly NormalizedEdge[]): Map<number, AdjEntry[]> {
+  const adj = new Map<number, AdjEntry[]>();
+  const push = (a: number, b: number, i: number) => {
+    const list = adj.get(a);
+    if (list) list.push({ to: b, idx: i });
+    else adj.set(a, [{ to: b, idx: i }]);
   };
   edges.forEach((e, i) => {
     push(e.source, e.target, i);
@@ -63,11 +134,11 @@ function buildAdjacency(edges) {
 // Standard low-link: for tree edge p->u, the edge is a bridge iff no back edge
 // from u's subtree reaches p or above (low[u] > disc[p]). The parent-EDGE index
 // check (rather than parent-node) is what handles parallel edges correctly.
-export function findBridges(edges) {
+export function findBridges(edges: readonly NormalizedEdge[]): Set<number> {
   const adj = buildAdjacency(edges);
-  const disc = new Map();
-  const low = new Map();
-  const bridges = new Set();
+  const disc = new Map<number, number>();
+  const low = new Map<number, number>();
+  const bridges = new Set<number>();
   let timer = 0;
 
   for (const start of adj.keys()) {
@@ -76,7 +147,7 @@ export function findBridges(edges) {
     low.set(start, timer);
     timer += 1;
     // frame: [node, parentEdgeIdx, nextChildPos]
-    const stack = [[start, -1, 0]];
+    const stack: Array<[number, number, number]> = [[start, -1, 0]];
     while (stack.length) {
       const frame = stack[stack.length - 1];
       const [u, parentEdge] = frame;
@@ -91,14 +162,14 @@ export function findBridges(edges) {
           timer += 1;
           stack.push([v, idx, 0]);
         } else {
-          low.set(u, Math.min(low.get(u), disc.get(v)));
+          low.set(u, Math.min(low.get(u) ?? 0, disc.get(v) ?? 0));
         }
       } else {
         stack.pop();
         if (stack.length) {
           const p = stack[stack.length - 1][0];
-          low.set(p, Math.min(low.get(p), low.get(u)));
-          if (low.get(u) > disc.get(p)) bridges.add(parentEdge);
+          low.set(p, Math.min(low.get(p) ?? 0, low.get(u) ?? 0));
+          if ((low.get(u) ?? 0) > (disc.get(p) ?? 0)) bridges.add(parentEdge);
         }
       }
     }
@@ -109,17 +180,21 @@ export function findBridges(edges) {
 // Connected components over the undirected filtered subgraph. Every node in
 // `nodeIds` is placed, so isolated nodes come back as their own size-1
 // component and the output stays total.
-function findComponents(edges, nodeIds) {
+function findComponents(
+  edges: readonly NormalizedEdge[],
+  nodeIds: readonly number[],
+): number[][] {
   const adj = buildAdjacency(edges);
-  const seen = new Set();
-  const comps = [];
+  const seen = new Set<number>();
+  const comps: number[][] = [];
   for (const start of nodeIds) {
     if (seen.has(start)) continue;
-    const comp = [];
+    const comp: number[] = [];
     const stack = [start];
     seen.add(start);
     while (stack.length) {
       const u = stack.pop();
+      if (u === undefined) continue;
       comp.push(u);
       for (const { to } of adj.get(u) || []) {
         if (!seen.has(to)) {
@@ -138,27 +213,32 @@ function findComponents(edges, nodeIds) {
 // `required for` edges graph-wide — NOT the purpose-filtered subset — because a
 // prerequisite in another region still blocks. Divergence here would make the
 // per-region `ready` lie, so a parity test against the live SQL gates it.
-function computeReady(nodes, allEdges) {
+function computeReady(
+  nodes: readonly PlanNodeInput[],
+  allEdges: readonly PlanEdgeInput[],
+): Set<number> {
   const status = new Map(nodes.map((n) => [n.id, n.status]));
   const hasConfidence = new Map(nodes.map((n) => [n.id, n.confidence != null]));
-  const preds = new Map();
+  const preds = new Map<number, number[]>();
   for (const e of allEdges) {
     if (e.purpose !== 'required for') continue;
     const s = Number(e.source ?? e.source_id);
     const t = Number(e.target ?? e.target_id);
     if (!Number.isFinite(s) || !Number.isFinite(t) || s === t) continue;
-    if (!preds.has(t)) preds.set(t, []);
-    preds.get(t).push(s);
+    const list = preds.get(t);
+    if (list) list.push(s);
+    else preds.set(t, [s]);
   }
-  const ready = new Set();
+  const ready = new Set<number>();
   for (const n of nodes) {
     if (status.get(n.id) !== 'todo' || hasConfidence.get(n.id)) continue;
     // walk the full recursive prerequisite closure; any non-done blocks
     let blocked = false;
-    const seen = new Set();
+    const seen = new Set<number>();
     const stack = [...(preds.get(n.id) || [])];
     while (stack.length && !blocked) {
       const p = stack.pop();
+      if (p === undefined) continue;
       if (seen.has(p)) continue;
       seen.add(p);
       // A prerequisite not present in this graph's node set can't be judged
@@ -175,19 +255,19 @@ function computeReady(nodes, allEdges) {
 /**
  * Derive plan regions from a graph's nodes + edges.
  *
- * @param {object} input
- * @param {Array<{id:number,title?:string,status?:string,confidence?:number|null}>} input.nodes
- * @param {Array<{source_id?:number,target_id?:number,source?:number,target?:number,purpose:string}>} input.edges
- *   ALL edges for the graph; filtering happens here.
- * @param {object} [opts]
- * @param {string[]} [opts.purposes=['required for']] which purposes to traverse
- * @param {number}   [opts.minRegionSize=2] components below this go to `singletons`
- * @returns {{regions:Array, seams:Array, singletons:Array, params:object}}
+ * @param input.nodes nodes with at least `id` (title/status/confidence optional)
+ * @param input.edges ALL edges for the graph; filtering happens here.
+ * @param opts.purposes which purposes to traverse (default `['required for']`)
+ * @param opts.minRegionSize components below this go to `singletons` (default 2)
  */
-export function derivePlanRegions({ nodes = [], edges = [] } = {}, opts = {}) {
+export function derivePlanRegions(
+  input: { nodes?: readonly PlanNodeInput[]; edges?: readonly PlanEdgeInput[] } = {},
+  opts: PlanRegionOptions = {},
+): PlanRegionsResult {
   const purposes = opts.purposes ?? DEFAULT_PURPOSES;
   const minRegionSize = opts.minRegionSize ?? 2;
   const purposeSet = new Set(purposes);
+  const { nodes = [], edges = [] } = input;
 
   const nodeById = new Map(nodes.map((n) => [n.id, n]));
   const nodeIds = nodes.map((n) => n.id);
@@ -196,31 +276,31 @@ export function derivePlanRegions({ nodes = [], edges = [] } = {}, opts = {}) {
   const readySet = computeReady(nodes, edges);
 
   // Directed in/out degree WITHIN the filtered subgraph, for entry/exit.
-  const indeg = new Map();
-  const outdeg = new Map();
+  const indeg = new Map<number, number>();
+  const outdeg = new Map<number, number>();
   for (const e of filtered) {
     outdeg.set(e.source, (outdeg.get(e.source) || 0) + 1);
     indeg.set(e.target, (indeg.get(e.target) || 0) + 1);
   }
 
   const comps = findComponents(filtered, nodeIds);
-  const compOf = new Map();
+  const compOf = new Map<number, number>();
   comps.forEach((c, i) => c.forEach((n) => compOf.set(n, i)));
 
-  const summary = (id) => {
-    const n = nodeById.get(id) || {};
-    return { id, title: n.title ?? null, status: n.status ?? null };
+  const summary = (id: number): RegionNodeSummary => {
+    const n = nodeById.get(id);
+    return { id, title: n?.title ?? null, status: n?.status ?? null };
   };
 
-  const regions = [];
-  const singletons = [];
+  const regions: PlanRegion[] = [];
+  const singletons: RegionNodeSummary[] = [];
   comps.forEach((comp, i) => {
     const ids = [...comp].sort((a, b) => a - b);
     if (ids.length < minRegionSize) {
       singletons.push(...ids.map(summary));
       return;
     }
-    const counts = {};
+    const counts: Record<string, number> = {};
     for (const id of ids) {
       const s = nodeById.get(id)?.status ?? 'unknown';
       counts[s] = (counts[s] || 0) + 1;
@@ -230,9 +310,8 @@ export function derivePlanRegions({ nodes = [], edges = [] } = {}, opts = {}) {
       size: ids.length,
       nodes: ids.map(summary),
       counts,
-      // Directed shape of the region: where it starts and what it delivers.
-      entry: ids.filter((id) => !(indeg.get(id) > 0)),
-      exit: ids.filter((id) => !(outdeg.get(id) > 0)),
+      entry: ids.filter((id) => !((indeg.get(id) ?? 0) > 0)),
+      exit: ids.filter((id) => !((outdeg.get(id) ?? 0) > 0)),
       ready: ids.filter((id) => readySet.has(id)),
     });
   });
@@ -242,26 +321,30 @@ export function derivePlanRegions({ nodes = [], edges = [] } = {}, opts = {}) {
   // Seams: bridges annotated with how much work sits on each side. sideB is
   // what gets severed if the edge's prerequisite never lands.
   const compSize = comps.map((c) => c.length);
-  const seams = [...bridgeIdx]
+  const seams: Seam[] = [...bridgeIdx]
     .map((i) => {
       const e = filtered[i];
       // Recompute the split for THIS edge only: remove it and see the two sides.
       const without = filtered.filter((_, j) => j !== i);
       const sides = findComponents(without, [e.source, e.target]);
-      const sideOf = (n) => sides.find((c) => c.includes(n))?.length ?? 1;
+      const sideOf = (n: number) => sides.find((c) => c.includes(n))?.length ?? 1;
+      const compIdx = compOf.get(e.source);
       return {
         source_id: e.source,
         target_id: e.target,
         purpose: e.purpose,
         sideA: sideOf(e.source),
         sideB: sideOf(e.target),
-        region: compOf.get(e.source) ?? null,
-        regionSize: compSize[compOf.get(e.source)] ?? null,
+        region: compIdx ?? null,
+        regionSize: compIdx === undefined ? null : compSize[compIdx] ?? null,
       };
     })
     // Widest severance first — the biggest single points of failure.
-    .sort((a, b) => Math.min(b.sideA, b.sideB) - Math.min(a.sideA, a.sideB)
-      || a.source_id - b.source_id);
+    .sort(
+      (a, b) =>
+        Math.min(b.sideA, b.sideB) - Math.min(a.sideA, a.sideB) ||
+        a.source_id - b.source_id,
+    );
 
   return {
     regions,
@@ -271,5 +354,4 @@ export function derivePlanRegions({ nodes = [], edges = [] } = {}, opts = {}) {
   };
 }
 
-export { ALL_PURPOSES, DEFAULT_PURPOSES };
 export default { derivePlanRegions, findBridges, ALL_PURPOSES, DEFAULT_PURPOSES };
