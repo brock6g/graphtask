@@ -1,12 +1,47 @@
 import { Router } from 'express';
 import pool from '../db.ts';
+import type { JsonValue } from '../db/rows.ts';
 
 const router = Router({ mergeParams: true });
 
-router.get('/shortest-path', async (req, res) => {
+interface BfsPathProjection {
+  path: number[];
+  cost: number;
+}
+
+interface BfsTaskProjection {
+  id: number;
+  title: string | null;
+  status: string | null;
+}
+
+interface GraphNodeProjection {
+  id: number;
+  title: string | null;
+  description: string | null;
+  status: string | null;
+  meta: JsonValue;
+  version: number;
+  external_id: string | null;
+}
+
+interface GraphLinkProjection {
+  id: number;
+  source: number;
+  target: number;
+  purpose: string;
+  type: 'dependency' | 'related';
+  meta: JsonValue;
+  version: number;
+}
+
+router.get<{ gid: string }>('/shortest-path', async (req, res) => {
   const { gid } = req.params;
-  const from = parseInt(req.query.from);
-  const to = parseInt(req.query.to);
+  // parseInt coerces its argument to string; String() keeps that coercion
+  // explicit for the query-value union (arrays/objects coerce to NaN, exactly
+  // as before).
+  const from = parseInt(String(req.query.from));
+  const to = parseInt(String(req.query.to));
 
   if (!from || !to || isNaN(from) || isNaN(to))
     return res.status(400).json({ error: 'from and to must be valid integers' });
@@ -16,7 +51,7 @@ router.get('/shortest-path', async (req, res) => {
   // sizes we expect, BFS through a recursive CTE is both fast and free of
   // external extensions. ORDER BY cost ASC + LIMIT 1 returns the path with
   // the fewest hops; ties broken arbitrarily.
-  const result = await pool.query(
+  const result = await pool.query<BfsPathProjection>(
     `WITH RECURSIVE bfs AS (
        SELECT $1::int AS node, ARRAY[$1::int] AS path, 0 AS cost
        UNION ALL
@@ -45,7 +80,7 @@ router.get('/shortest-path', async (req, res) => {
   const path = result.rows[0].path.map((n) => Number(n));
   const cost = Number(result.rows[0].cost);
 
-  const tasks = await pool.query(
+  const tasks = await pool.query<BfsTaskProjection>(
     `SELECT id, meta->>'title' AS title, meta->>'status' AS status
      FROM tasks WHERE id = ANY($1) AND graph_id = $2 ORDER BY array_position($1, id)`,
     [path, gid]
@@ -54,9 +89,9 @@ router.get('/shortest-path', async (req, res) => {
   res.json({ path, cost, tasks: tasks.rows });
 });
 
-router.get('/', async (req, res) => {
+router.get<{ gid: string }>('/', async (req, res) => {
   const { gid } = req.params;
-  const nodes = await pool.query(
+  const nodes = await pool.query<GraphNodeProjection>(
     // external_id rides along so the node page can resolve wiki-links like
     // [[todo:fanout-claim-lease]] to a task id client-side (node.js
     // hydrateWikiRefs) without a second endpoint. Additive — the canvas
@@ -66,7 +101,7 @@ router.get('/', async (req, res) => {
      FROM tasks WHERE graph_id = $1 ORDER BY id`,
     [gid]
   );
-  const links = await pool.query(
+  const links = await pool.query<GraphLinkProjection>(
     // Emit `purpose` (canonical, E15.A1) AND the derived `type` so the canvas
     // keeps rendering off `type` with no change while agents read `purpose`.
     `SELECT id, source_id AS source, target_id AS target, purpose, type, meta, version

@@ -111,7 +111,7 @@ describe('pooledAdHocDeps (OOM guard unit)', () => {
   };
   let pooledAdHocDeps;
   beforeAll(async () => {
-    ({ pooledAdHocDeps } = await import('../src/routes/search.js'));
+    ({ pooledAdHocDeps } = await import('../src/routes/search.ts'));
   });
 
   it('reuses the deployed provider instance when the identity matches', () => {

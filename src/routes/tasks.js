@@ -3,7 +3,7 @@ import pool, { withTx } from '../db.ts';
 import { parseMarkdown, serializeMarkdown, validateMeta, applyDefaults } from '../markdown.ts';
 import { mergeFields } from '../merge.ts';
 import { flattenTask, unflattenTask } from '../taskFields.ts';
-import { requireIntegerParam } from './_validate.js';
+import { requireIntegerParam } from './_validate.ts';
 
 // mergeParams so :gid from the parent mount is visible here.
 const router = Router({ mergeParams: true });

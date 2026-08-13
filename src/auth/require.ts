@@ -81,6 +81,34 @@ export function requireGraph(level: GuardLevel) {
   };
 }
 
+// Sign-in guard for non-graph routes (me, prefs): 401s anonymous requests.
+// Graph routes use requireGraph(...) instead — the graph guards read the user
+// off req.user and enforce the ACL in one pass. Handlers still narrow
+// `req.user` themselves (TS closures lose the middleware's narrowing); the
+// middleware is the router-level gate.
+export function requireUser(req: Request, res: Response, next: NextFunction): void {
+  if (!req.user) {
+    res.status(401).json({ error: 'sign in required' });
+    return;
+  }
+  next();
+}
+
+// Browser-session guard for credential-management routes: an agent token can
+// NOT mint new tokens or revoke peers (a leaked token's blast radius stays
+// limited to graph access, not credential escalation).
+export function requireBrowserUser(req: Request, res: Response, next: NextFunction): void {
+  if (!req.user) {
+    res.status(401).json({ error: 'sign in required' });
+    return;
+  }
+  if (req.viaAgentToken) {
+    res.status(403).json({ error: 'agent tokens cannot manage tokens' });
+    return;
+  }
+  next();
+}
+
 // Pick read vs edit based on HTTP method. Cheap default for sub-resource
 // routers (tasks, edges) where every GET is a read and every other verb is
 // an edit. Routers that need finer granularity (graphs.js needs `manage` on

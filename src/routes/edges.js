@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import pool, { withTx } from '../db.ts';
-import { requireIntegerParam } from './_validate.js';
+import { requireIntegerParam } from './_validate.ts';
 import { mergeFields, flattenJsonb, unflattenJsonb } from '../merge.ts';
 import {
   VALID_TYPES,

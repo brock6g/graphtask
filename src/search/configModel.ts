@@ -208,7 +208,7 @@ function isQueryRewriteProvider(v: string): v is QueryRewriteProvider {
 // input over `base`, pushes the same error messages the JS emitted, and
 // returns the narrowed knob (falling back to base's value on invalid input —
 // the error-path config is never consumed).
-export function checkRetrievers(input: string[] | undefined, base: SearchConfig, errors: string[]): RetrieverName[] {
+export function checkRetrievers(input: unknown, base: SearchConfig, errors: string[]): RetrieverName[] {
   const merged = input ?? base.retrievers;
   if (!Array.isArray(merged) || merged.length === 0) {
     errors.push('retrievers must be a non-empty array');
@@ -220,8 +220,11 @@ export function checkRetrievers(input: string[] | undefined, base: SearchConfig,
   return merged.filter(isRetrieverName);
 }
 
-export function checkFusion(input: FusionConfigInput | undefined, base: SearchConfig, errors: string[]): FusionConfig {
-  const merged = { ...base.fusion, ...(isPlainObject(input) ? input : {}) };
+export function checkFusion(input: unknown, base: SearchConfig, errors: string[]): FusionConfig {
+  const merged: FusionConfig & Record<string, unknown> = {
+    ...base.fusion,
+    ...(isPlainObject(input) ? input : {}),
+  };
   if (!isFusionMode(merged.mode)) {
     errors.push(`fusion.mode must be one of ${FUSION_MODES.join(', ')}`);
   }
@@ -235,7 +238,7 @@ export function checkFusion(input: FusionConfigInput | undefined, base: SearchCo
   };
 }
 
-export function checkPostprocessors(input: string[] | undefined, base: SearchConfig, errors: string[]): PostprocessorName[] {
+export function checkPostprocessors(input: unknown, base: SearchConfig, errors: string[]): PostprocessorName[] {
   const merged = input ?? base.postprocessors;
   if (!Array.isArray(merged)) {
     errors.push('postprocessors must be an array');
@@ -247,16 +250,19 @@ export function checkPostprocessors(input: string[] | undefined, base: SearchCon
   return merged.filter(isPostprocessorName);
 }
 
-export function checkTopK(input: number | undefined, base: SearchConfig, errors: string[]): number {
+export function checkTopK(input: unknown, base: SearchConfig, errors: string[]): number {
   const merged = input ?? base.topK;
-  if (!Number.isInteger(merged) || merged < 1) {
+  if (typeof merged !== 'number' || !Number.isInteger(merged) || merged < 1) {
     errors.push('topK must be a positive integer');
   }
-  return Number.isInteger(merged) && merged >= 1 ? merged : base.topK;
+  return typeof merged === 'number' && Number.isInteger(merged) && merged >= 1 ? merged : base.topK;
 }
 
-export function checkGraphExpand(input: GraphExpandConfigInput | undefined, base: SearchConfig, errors: string[]): GraphExpandConfig {
-  const merged = { ...base.graphExpand, ...(isPlainObject(input) ? input : {}) };
+export function checkGraphExpand(input: unknown, base: SearchConfig, errors: string[]): GraphExpandConfig {
+  const merged: GraphExpandConfig & Record<string, unknown> = {
+    ...base.graphExpand,
+    ...(isPlainObject(input) ? input : {}),
+  };
   // graphExpand caps must be positive integers; edgeTypes (optional) a subset
   // of the real edge types so a typo'd type can't silently match nothing.
   for (const key of ['hops', 'maxAddedPerSeed', 'maxAdded'] as const) {
@@ -291,8 +297,11 @@ export function checkGraphExpand(input: GraphExpandConfigInput | undefined, base
   };
 }
 
-export function checkDense(input: DenseConfigInput | undefined, base: SearchConfig, errors: string[]): DenseConfig {
-  const merged = { ...base.dense, ...(isPlainObject(input) ? input : {}) };
+export function checkDense(input: unknown, base: SearchConfig, errors: string[]): DenseConfig {
+  const merged: DenseConfig & Record<string, unknown> = {
+    ...base.dense,
+    ...(isPlainObject(input) ? input : {}),
+  };
   if (!Number.isInteger(merged.chunkTopK) || merged.chunkTopK < 1) {
     errors.push('dense.chunkTopK must be a positive integer');
   }
@@ -301,16 +310,22 @@ export function checkDense(input: DenseConfigInput | undefined, base: SearchConf
   };
 }
 
-export function checkLexical(input: LexicalConfigInput | undefined, base: SearchConfig, errors: string[]): LexicalConfig {
-  const merged = { ...base.lexical, ...(isPlainObject(input) ? input : {}) };
+export function checkLexical(input: unknown, base: SearchConfig, errors: string[]): LexicalConfig {
+  const merged: LexicalConfig & Record<string, unknown> = {
+    ...base.lexical,
+    ...(isPlainObject(input) ? input : {}),
+  };
   if (!isLexicalRanker(merged.ranker)) {
     errors.push('lexical.ranker must be one of tiered, bm25');
   }
   return { ranker: isLexicalRanker(merged.ranker) ? merged.ranker : base.lexical.ranker };
 }
 
-export function checkQueryRewrite(input: QueryRewriteConfigInput | undefined, base: SearchConfig, errors: string[]): QueryRewriteConfig {
-  const merged = { ...base.queryRewrite, ...(isPlainObject(input) ? input : {}) };
+export function checkQueryRewrite(input: unknown, base: SearchConfig, errors: string[]): QueryRewriteConfig {
+  const merged: QueryRewriteConfig & Record<string, unknown> = {
+    ...base.queryRewrite,
+    ...(isPlainObject(input) ? input : {}),
+  };
   if (!isQueryRewriteBackend(merged.backend)) {
     errors.push('queryRewrite.backend must be one of none, llm, fixture');
   }
@@ -333,11 +348,14 @@ export function checkQueryRewrite(input: QueryRewriteConfigInput | undefined, ba
 // (error-path only — see the file header).
 export function mergeProviderConfig(
   label: string,
-  input: ProviderConfigInput | undefined,
+  input: unknown,
   base: EmbeddingProviderConfig | RerankProviderConfig,
   errors: string[],
 ): EmbeddingProviderConfig | RerankProviderConfig {
-  const merged = { ...base, ...(isPlainObject(input) ? input : {}) };
+  const merged: (EmbeddingProviderConfig | RerankProviderConfig) & Record<string, unknown> = {
+    ...base,
+    ...(isPlainObject(input) ? input : {}),
+  };
   if (merged.backend !== undefined && !isProviderBackend(merged.backend)) {
     errors.push(`providers.${label}.backend must be one of ${PROVIDER_BACKENDS.join(', ')}`);
   }

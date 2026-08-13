@@ -23,39 +23,45 @@
 
 import { Router } from 'express';
 import pool from '../db.ts';
+import { requestBody } from '../http/requestBody.ts';
+import { num } from './_validate.ts';
 
 const router = Router({ mergeParams: true });
 
 const DEFAULTS = { minImportance: 2, staleDays: 90, lowConfidenceBelow: 0.5, maxResults: 50 };
 const MAX_RESULTS_CAP = 500;
 
-function num(value, name, dflt, { min, max, integer }) {
-  if (value === undefined || value === null) return { value: dflt };
-  if (typeof value !== 'number' || !Number.isFinite(value)) return { error: `${name} must be a number` };
-  if (integer && !Number.isInteger(value)) return { error: `${name} must be an integer` };
-  if (min !== undefined && value < min) return { error: `${name} must be >= ${min}` };
-  if (max !== undefined && value > max) return { error: `${name} must be <= ${max}` };
-  return { value };
+interface FrontierRow {
+  id: number;
+  title: string | null;
+  status: string | null;
+  type: string | null;
+  confidence: string | null;
+  verified_at: string | null;
+  importance: string;
+  stale: boolean;
+  low_confidence: boolean;
 }
 
-router.post('/', async (req, res, next) => {
-  const b = req.body || {};
+router.post<{ gid: string }>('/', async (req, res, next) => {
+  const b = requestBody(req);
   const { gid } = req.params;
 
   const minImportance = num(b.minImportance, 'minImportance', DEFAULTS.minImportance, { min: 0, integer: true });
   const staleDays = num(b.staleDays, 'staleDays', DEFAULTS.staleDays, { min: 0 });
   const lowConfidenceBelow = num(b.lowConfidenceBelow, 'lowConfidenceBelow', DEFAULTS.lowConfidenceBelow, { min: 0, max: 1 });
   const maxResults = num(b.maxResults, 'maxResults', DEFAULTS.maxResults, { min: 1, max: MAX_RESULTS_CAP, integer: true });
-  for (const r of [minImportance, staleDays, lowConfidenceBelow, maxResults]) {
-    if (r.error) return res.status(400).json({ error: r.error });
-  }
+  if ('error' in minImportance) return res.status(400).json({ error: minImportance.error });
+  if ('error' in staleDays) return res.status(400).json({ error: staleDays.error });
+  if ('error' in lowConfidenceBelow) return res.status(400).json({ error: lowConfidenceBelow.error });
+  if ('error' in maxResults) return res.status(400).json({ error: maxResults.error });
 
   try {
     // Importance via a correlated out-degree count over the load-bearing
     // purposes. Staleness uses NOW() so "older than staleDays" is server-clock
     // relative; an absent verified_at is treated as never-verified = stale.
     // Fetch maxResults+1 so we can flag truncation without a second COUNT.
-    const { rows } = await pool.query(
+    const { rows } = await pool.query<FrontierRow>(
       `WITH deg AS (
          SELECT t.id,
                 (SELECT count(*) FROM edges e

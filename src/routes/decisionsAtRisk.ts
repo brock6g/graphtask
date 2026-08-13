@@ -32,37 +32,51 @@
 
 import { Router } from 'express';
 import pool from '../db.ts';
+import { requestBody } from '../http/requestBody.ts';
+import { num } from './_validate.ts';
 
 const router = Router({ mergeParams: true });
 
 const DEFAULTS = { staleDays: 90, lowConfidenceBelow: 0.5, maxResults: 50 };
 const MAX_RESULTS_CAP = 500;
 
-function num(value, name, dflt, { min, max, integer }) {
-  if (value === undefined || value === null) return { value: dflt };
-  if (typeof value !== 'number' || !Number.isFinite(value)) return { error: `${name} must be a number` };
-  if (integer && !Number.isInteger(value)) return { error: `${name} must be an integer` };
-  if (min !== undefined && value < min) return { error: `${name} must be >= ${min}` };
-  if (max !== undefined && value > max) return { error: `${name} must be <= ${max}` };
-  return { value };
+// json_agg(json_build_object(...)) — the per-ground risk booleans ride out of
+// the SQL as one parsed JSON array per decision row.
+interface AtRiskGround {
+  id: number;
+  title: string;
+  stale: boolean;
+  lowConfidence: boolean;
+  contradicted: boolean;
+  changedSinceDecision: boolean;
 }
 
-router.post('/', async (req, res, next) => {
-  const b = req.body || {};
+interface AtRiskRow {
+  id: number;
+  title: string | null;
+  status: string | null;
+  decided_at: Date | null;
+  importance: string;
+  self_contradicted: boolean;
+  reasons: AtRiskGround[];
+}
+
+router.post<{ gid: string }>('/', async (req, res, next) => {
+  const b = requestBody(req);
   const { gid } = req.params;
 
   const staleDays = num(b.staleDays, 'staleDays', DEFAULTS.staleDays, { min: 0 });
   const lowConfidenceBelow = num(b.lowConfidenceBelow, 'lowConfidenceBelow', DEFAULTS.lowConfidenceBelow, { min: 0, max: 1 });
   const maxResults = num(b.maxResults, 'maxResults', DEFAULTS.maxResults, { min: 1, max: MAX_RESULTS_CAP, integer: true });
-  for (const r of [staleDays, lowConfidenceBelow, maxResults]) {
-    if (r.error) return res.status(400).json({ error: r.error });
-  }
+  if ('error' in staleDays) return res.status(400).json({ error: staleDays.error });
+  if ('error' in lowConfidenceBelow) return res.status(400).json({ error: lowConfidenceBelow.error });
+  if ('error' in maxResults) return res.status(400).json({ error: maxResults.error });
 
   try {
     // One pass: decisions + their blast radius, their grounds with per-ground
     // risk booleans, and the contradicts-touch set. Fetch maxResults+1 so
     // truncation is flagged without a second COUNT (same as /frontier).
-    const { rows } = await pool.query(
+    const { rows } = await pool.query<AtRiskRow>(
       `WITH decisions AS (
          SELECT t.id, t.meta, t.created_at,
                 (t.meta->>'decided_at')::timestamptz AS decided_at

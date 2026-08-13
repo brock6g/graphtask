@@ -13,27 +13,33 @@
 import { Router } from 'express';
 import pool from '../db.ts';
 import { derivePlanRegions, ALL_PURPOSES, DEFAULT_PURPOSES } from '../planRegions.ts';
+import type { PlanPurpose } from '../planRegions.ts';
+import { requestBody } from '../http/requestBody.ts';
 
 const router = Router({ mergeParams: true });
 
-const MIN_REGION_SIZE_RANGE = [1, 100];
+const MIN_REGION_SIZE_RANGE = [1, 100] as const;
 
-router.post('/', async (req, res, next) => {
-  const b = req.body || {};
+function isPlanPurpose(v: unknown): v is PlanPurpose {
+  return typeof v === 'string' && ALL_PURPOSES.some((p) => p === v);
+}
+
+router.post<{ gid: string }>('/', async (req, res, next) => {
+  const b = requestBody(req);
   const { gid } = req.params;
 
-  let purposes = DEFAULT_PURPOSES;
+  let purposes: readonly PlanPurpose[] = DEFAULT_PURPOSES;
   if (b.purposes !== undefined && b.purposes !== null) {
     if (!Array.isArray(b.purposes) || b.purposes.length === 0) {
       return res.status(400).json({ error: 'purposes must be a non-empty array' });
     }
-    const bad = b.purposes.filter((p) => !ALL_PURPOSES.includes(p));
-    if (bad.length) {
+    const valid = b.purposes.filter(isPlanPurpose);
+    if (valid.length !== b.purposes.length) {
       return res.status(400).json({
         error: `purposes must be a subset of ${ALL_PURPOSES.join(', ')}`,
       });
     }
-    purposes = [...new Set(b.purposes)];
+    purposes = [...new Set(valid)];
   }
 
   let minRegionSize = 2;
@@ -51,7 +57,12 @@ router.post('/', async (req, res, next) => {
   }
 
   try {
-    const { rows: nodes } = await pool.query(
+    const { rows: nodes } = await pool.query<{
+      id: number;
+      title: string | null;
+      status: string | null;
+      confidence: number | null;
+    }>(
       `SELECT t.id,
               t.meta->>'title'  AS title,
               t.meta->>'status' AS status,
@@ -62,7 +73,7 @@ router.post('/', async (req, res, next) => {
     // ALL edges: planRegions filters by `purposes` for region-building but needs
     // the full `required for` set to compute readiness honestly (a prerequisite
     // in another region still blocks).
-    const { rows: edges } = await pool.query(
+    const { rows: edges } = await pool.query<{ source_id: number; target_id: number; purpose: string }>(
       'SELECT source_id, target_id, purpose FROM edges WHERE graph_id = $1',
       [gid],
     );

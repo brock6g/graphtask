@@ -12,17 +12,16 @@
 import { Router } from 'express';
 import { withTx } from '../db.ts';
 import pool from '../db.ts';
+import { requireUser } from '../auth/require.ts';
+import { requestBody } from '../http/requestBody.ts';
 
 const router = Router({ mergeParams: true });
 
-function requireUser(req, res, next) {
+router.get<{ gid: string }>('/me', requireUser, async (req, res) => {
+  // requireUser already 401'd; this narrow is the handler-side proof.
   if (!req.user) return res.status(401).json({ error: 'sign in required' });
-  next();
-}
-
-router.get('/me', requireUser, async (req, res) => {
   const { gid } = req.params;
-  const r = await pool.query(
+  const r = await pool.query<{ agent_follow: boolean }>(
     'SELECT agent_follow FROM user_graph_prefs WHERE user_id = $1 AND graph_id = $2',
     [req.user.id, gid],
   );
@@ -31,9 +30,13 @@ router.get('/me', requireUser, async (req, res) => {
   res.json({ agent_follow });
 });
 
-router.put('/me', requireUser, async (req, res) => {
+router.put<{ gid: string }>('/me', requireUser, async (req, res) => {
+  // requireUser already 401'd; this narrow is the handler-side proof (as a
+  // const so the withTx closure below sees the narrowed type).
+  const user = req.user;
+  if (!user) return res.status(401).json({ error: 'sign in required' });
   const { gid } = req.params;
-  const { agent_follow } = req.body ?? {};
+  const { agent_follow } = requestBody(req);
   if (typeof agent_follow !== 'boolean') {
     return res.status(400).json({ error: 'agent_follow must be boolean' });
   }
@@ -44,7 +47,7 @@ router.put('/me', requireUser, async (req, res) => {
        ON CONFLICT (user_id, graph_id) DO UPDATE SET
          agent_follow = EXCLUDED.agent_follow,
          updated_at = NOW()`,
-      [req.user.id, gid, agent_follow],
+      [user.id, gid, agent_follow],
     );
     await client.query(
       `INSERT INTO user_prefs (user_id, agent_follow_default, updated_at)
@@ -52,7 +55,7 @@ router.put('/me', requireUser, async (req, res) => {
        ON CONFLICT (user_id) DO UPDATE SET
          agent_follow_default = EXCLUDED.agent_follow_default,
          updated_at = NOW()`,
-      [req.user.id, agent_follow],
+      [user.id, agent_follow],
     );
   });
   res.json({ agent_follow });

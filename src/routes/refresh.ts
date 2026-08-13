@@ -12,6 +12,9 @@
 // bump, no SSE) — mirroring the reports isolation rule.
 import { Router } from 'express';
 import pool from '../db.ts';
+import { isErrorWithCode } from '../errors.ts';
+import { requestBody } from '../http/requestBody.ts';
+import type { RefreshRow } from '../db/rows.ts';
 
 const router = Router({ mergeParams: true });
 
@@ -23,10 +26,12 @@ const MAX_RUN_ID = 200;
 const DUE_EXPR = `(enabled AND (last_run_at IS NULL
   OR last_run_at < NOW() - make_interval(days => interval_days)))`;
 
-router.get('/', async (req, res) => {
+type RefreshDueRow = RefreshRow & { due: boolean };
+
+router.get<{ gid: string }>('/', async (req, res) => {
   const { gid } = req.params;
   res.set('Cache-Control', 'no-store');
-  const r = await pool.query(
+  const r = await pool.query<RefreshDueRow>(
     `SELECT *, ${DUE_EXPR} AS due FROM graph_refreshes WHERE graph_id = $1`,
     [gid],
   );
@@ -34,21 +39,21 @@ router.get('/', async (req, res) => {
   res.json(r.rows[0]);
 });
 
-router.put('/', async (req, res) => {
+router.put<{ gid: string }>('/', async (req, res) => {
   const { gid } = req.params;
-  const body = req.body || {};
-  const interval = Number(body.interval_days);
+  const b = requestBody(req);
+  const interval = Number(b.interval_days);
   if (!Number.isInteger(interval) || interval < 1 || interval > 365) {
     return res.status(400).json({ error: 'interval_days must be an integer between 1 and 365' });
   }
-  const purpose = typeof body.purpose === 'string' ? body.purpose.trim() : '';
+  const purpose = typeof b.purpose === 'string' ? b.purpose.trim() : '';
   if (!purpose) return res.status(400).json({ error: 'purpose is required — what should the refresh run check?' });
   if (purpose.length > MAX_PURPOSE) {
     return res.status(400).json({ error: `purpose must be ${MAX_PURPOSE} characters or fewer` });
   }
-  const enabled = body.enabled === undefined ? true : body.enabled === true;
+  const enabled = b.enabled === undefined ? true : b.enabled === true;
   try {
-    const r = await pool.query(
+    const r = await pool.query<RefreshDueRow>(
       `INSERT INTO graph_refreshes (graph_id, interval_days, purpose, enabled)
        VALUES ($1, $2, $3, $4)
        ON CONFLICT (graph_id) DO UPDATE
@@ -61,14 +66,17 @@ router.put('/', async (req, res) => {
     );
     res.json(r.rows[0]);
   } catch (e) {
-    if (e.code === '23503') return res.status(404).json({ error: 'graph not found' });
+    if (isErrorWithCode(e) && e.code === '23503') return res.status(404).json({ error: 'graph not found' });
     throw e;
   }
 });
 
-router.delete('/', async (req, res) => {
+router.delete<{ gid: string }>('/', async (req, res) => {
   const { gid } = req.params;
-  const r = await pool.query('DELETE FROM graph_refreshes WHERE graph_id = $1 RETURNING graph_id', [gid]);
+  const r = await pool.query<{ graph_id: string }>(
+    'DELETE FROM graph_refreshes WHERE graph_id = $1 RETURNING graph_id',
+    [gid],
+  );
   if (r.rows.length === 0) return res.status(404).json({ error: 'no refresh schedule' });
   res.json({ deleted: true });
 });
@@ -76,12 +84,12 @@ router.delete('/', async (req, res) => {
 // The executor's "I ran it" stamp. Deliberately NOT auto-fired by any write —
 // only an explicit complete moves last_run_at, so a half-finished run that
 // died mid-checklist stays due and the next poll picks it up again.
-router.post('/complete', async (req, res) => {
+router.post<{ gid: string }>('/complete', async (req, res) => {
   const { gid } = req.params;
-  const body = req.body || {};
-  const summary = typeof body.summary === 'string' ? body.summary.trim().slice(0, MAX_SUMMARY) : null;
-  const runId = typeof body.run_id === 'string' ? body.run_id.trim().slice(0, MAX_RUN_ID) : null;
-  const r = await pool.query(
+  const b = requestBody(req);
+  const summary = typeof b.summary === 'string' ? b.summary.trim().slice(0, MAX_SUMMARY) : null;
+  const runId = typeof b.run_id === 'string' ? b.run_id.trim().slice(0, MAX_RUN_ID) : null;
+  const r = await pool.query<RefreshDueRow>(
     `UPDATE graph_refreshes
         SET last_run_at = NOW(),
             last_run_summary = $2,
@@ -100,13 +108,13 @@ router.post('/complete', async (req, res) => {
 // the next interval WITHOUT claiming a refresh ran — last_run_kind records
 // the difference, so "when did this graph last actually get checked?" stays
 // answerable. Same clock, honest label.
-router.post('/dismiss', async (req, res) => {
+router.post<{ gid: string }>('/dismiss', async (req, res) => {
   const { gid } = req.params;
-  const body = req.body || {};
-  const note = typeof body.note === 'string' && body.note.trim()
-    ? body.note.trim().slice(0, MAX_SUMMARY)
+  const b = requestBody(req);
+  const note = typeof b.note === 'string' && b.note.trim()
+    ? b.note.trim().slice(0, MAX_SUMMARY)
     : '(dismissed — no refresh ran this cycle)';
-  const r = await pool.query(
+  const r = await pool.query<RefreshDueRow>(
     `UPDATE graph_refreshes
         SET last_run_at = NOW(),
             last_run_summary = $2,

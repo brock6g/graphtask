@@ -104,3 +104,34 @@ export interface PendingMemberRow {
   role: MemberRole; // CHECK (role IN ('viewer','editor'))
   created_at: Date; // timestamptz NOT NULL
 }
+
+// E16 — the graph's ONE canonical human-readable report (one row per graph).
+// Mirrors schema.sql columns exactly: description/source_graph_version/run_id
+// nullable, meta JSONB NOT NULL with an object CHECK, timestamps NOT NULL.
+export interface ReportRow {
+  graph_id: string;
+  title: string;
+  description: string | null;
+  body: string;
+  source_graph_version: number | null;
+  run_id: string | null;
+  meta: JsonValue;
+  generated_at: Date;
+  updated_at: Date;
+}
+
+// Per-graph scheduled refresh (one row per graph; graph_id PK). Mirrors
+// schema.sql including the ALTER-added last_run_kind ('run' | 'dismissed' |
+// null); due-ness is derived in SQL, never stored.
+export interface RefreshRow {
+  graph_id: string;
+  interval_days: number;
+  purpose: string;
+  enabled: boolean;
+  last_run_at: Date | null;
+  last_run_summary: string | null;
+  last_run_id: string | null;
+  created_at: Date;
+  updated_at: Date;
+  last_run_kind: 'run' | 'dismissed' | null;
+}

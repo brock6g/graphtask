@@ -89,11 +89,15 @@ const CONFIG_KEYS: string[] = [
  * silently strips whatever the DEPLOYMENT enabled via configFromEnv — the
  * dense leg, graph expansion, the tuned top-K. Routes serving a live
  * deployment must pass that deployment's config as the base (see
- * routes/search.js); only a caller that genuinely wants the vanilla shape
+ * routes/search.ts); only a caller that genuinely wants the vanilla shape
  * (tests, a self-host smoke run) should take the default.
+ *
+ * The input is `unknown` on purpose: request-body configs are unchecked until
+ * they reach this validator (non-objects get the 'config must be an object'
+ * error below; each knob is narrowed by its check helper).
  */
 export function validateConfig(
-  input: SearchConfigInput = {},
+  input: unknown = {},
   base: SearchConfig = defaultConfig(),
 ): { config: SearchConfig; errors: string[] } {
   const errors: string[] = [];
@@ -117,9 +121,10 @@ export function validateConfig(
   const dense = checkDense(input.dense, base, errors);
   const lexical = checkLexical(input.lexical, base, errors);
   const queryRewrite = checkQueryRewrite(input.queryRewrite, base, errors);
+  const providersInput = isPlainObject(input.providers) ? input.providers : undefined;
   const providers = {
-    embedding: mergeProviderConfig('embedding', input.providers?.embedding, base.providers.embedding, errors),
-    rerank: mergeProviderConfig('rerank', input.providers?.rerank, base.providers.rerank, errors),
+    embedding: mergeProviderConfig('embedding', isPlainObject(providersInput) ? providersInput.embedding : undefined, base.providers.embedding, errors),
+    rerank: mergeProviderConfig('rerank', isPlainObject(providersInput) ? providersInput.rerank : undefined, base.providers.rerank, errors),
   };
 
   return {
@@ -142,8 +147,11 @@ export class SearchConfigError extends Error {
 }
 
 /** Throwing variant for callers that treat a bad config as fatal. `base` has
- *  the same meaning (and the same footgun) as in validateConfig. */
-export function assertConfig(input: SearchConfigInput, base: SearchConfig = defaultConfig()): SearchConfig {
+ *  the same meaning (and the same footgun) as in validateConfig. `input` is
+ *  unchecked (route-body) territory: undefined/null validate as the base, and
+ *  anything else is narrowed by validateConfig, which 400s non-objects.
+ */
+export function assertConfig(input: unknown, base: SearchConfig = defaultConfig()): SearchConfig {
   const { config, errors } = validateConfig(input, base);
   if (errors.length) {
     throw new SearchConfigError(`invalid search config: ${errors.join('; ')}`, errors);

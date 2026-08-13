@@ -8,27 +8,38 @@
 // whose notify trigger fires kind:'report' WITHOUT bumping graphs.updated_at /
 // version — so generating or updating a report has ZERO impact on the graph
 // (E16.1). The write is a single-statement upsert: no withTx needed (that's
-// only for the multi-statement atomicity graphPrefs.js requires). The E16.1
-// trigger fires the SSE frame on its own — src/sse.js already re-broadcasts any
+// only for the multi-statement atomicity graphPrefs.ts requires). The E16.1
+// trigger fires the SSE frame on its own — src/sse.ts already re-broadcasts any
 // graph_change notify for a subscribed graph_id regardless of `kind`.
 import { Router } from 'express';
 import pool from '../db.ts';
 import { canEdit } from '../auth/access.ts';
+import { graphContext } from '../http/graphContext.ts';
+import { requestBody } from '../http/requestBody.ts';
+import type { ReportRow } from '../db/rows.ts';
 
 const router = Router({ mergeParams: true });
+
+interface ReportMetaProjection {
+  title: string;
+  generated_at: Date;
+  updated_at: Date;
+  source_graph_version: number | null;
+}
 
 // GET the report. 404 when none — the reader turns that into its empty state.
 // `viewer_can_edit` mirrors GET /api/graphs/:id (canEdit off the mount-loaded
 // req.graph/req.graphMember): the reader uses it to gate the "ask your agent to
 // generate/update" CTA per-report, so a read-only/anon viewer sees plain copy
 // even on a rail-opened graph they don't control (E16.14, FIXED #6).
-router.get('/', async (req, res) => {
+router.get<{ gid: string }>('/', async (req, res) => {
   const { gid } = req.params;
   // Fresh every time — a regenerated report must show without a hard refresh.
   res.set('Cache-Control', 'no-store');
-  const r = await pool.query('SELECT * FROM reports WHERE graph_id = $1', [gid]);
+  const r = await pool.query<ReportRow>('SELECT * FROM reports WHERE graph_id = $1', [gid]);
   if (r.rows.length === 0) return res.status(404).json({ error: 'no report yet' });
-  res.json({ ...r.rows[0], viewer_can_edit: canEdit(req.user, req.graph, req.graphMember) });
+  const { graph, graphMember } = graphContext(req);
+  res.json({ ...r.rows[0], viewer_can_edit: canEdit(req.user, graph, graphMember) });
 });
 
 // GET /meta — a cheap, body-less existence + staleness probe (E16.6). Read-gated
@@ -38,16 +49,16 @@ router.get('/', async (req, res) => {
 // is computed off the already-loaded req.graph — no extra query. Staleness proxy
 // is graphs.updated_at, which ANY graph write bumps (task/edge trigger OR a plain
 // PATCH like rename), so any change since generation counts as stale — intended.
-router.get('/meta', async (req, res) => {
+router.get<{ gid: string }>('/meta', async (req, res) => {
   const { gid } = req.params;
   res.set('Cache-Control', 'no-store');
-  const r = await pool.query(
+  const r = await pool.query<ReportMetaProjection>(
     'SELECT title, generated_at, updated_at, source_graph_version FROM reports WHERE graph_id = $1',
     [gid],
   );
   if (r.rows.length === 0) return res.json({ exists: false });
   const row = r.rows[0];
-  const graphUpdatedAt = req.graph?.updated_at ?? null;
+  const graphUpdatedAt = graphContext(req).graph.updated_at;
   const stale = graphUpdatedAt != null
     && new Date(row.generated_at).getTime() < new Date(graphUpdatedAt).getTime();
   res.json({
@@ -83,9 +94,9 @@ router.get('/meta', async (req, res) => {
 //     staleness without the old DELETE-then-PUT dance.
 // The flag only affects the UPDATE branch — on INSERT the report is fresh by
 // definition, so `regenerated` is a no-op there.
-router.put('/', async (req, res) => {
+router.put<{ gid: string }>('/', async (req, res) => {
   const { gid } = req.params;
-  const b = req.body ?? {};
+  const b = requestBody(req);
 
   const title = typeof b.title === 'string' ? b.title : '';
   if (title.trim().length === 0) return res.status(400).json({ error: 'title is required' });
@@ -128,7 +139,7 @@ router.put('/', async (req, res) => {
     return res.status(400).json({ error: 'regenerated must be a boolean' });
   }
 
-  const r = await pool.query(
+  const r = await pool.query<ReportRow>(
     `INSERT INTO reports (graph_id, title, description, body, source_graph_version, run_id, meta)
      VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7::jsonb, '{}'::jsonb))
      ON CONFLICT (graph_id) DO UPDATE SET
@@ -151,9 +162,12 @@ router.put('/', async (req, res) => {
 // DELETE the report. 204 on success; 404 when there is none — same "no report
 // yet" shape as GET, so a repeat DELETE reports nothing-to-delete honestly.
 // The E16.1 trigger emits the kind:'report' DELETE notify for live readers.
-router.delete('/', async (req, res) => {
+router.delete<{ gid: string }>('/', async (req, res) => {
   const { gid } = req.params;
-  const r = await pool.query('DELETE FROM reports WHERE graph_id = $1 RETURNING graph_id', [gid]);
+  const r = await pool.query<{ graph_id: string }>(
+    'DELETE FROM reports WHERE graph_id = $1 RETURNING graph_id',
+    [gid],
+  );
   if (r.rows.length === 0) return res.status(404).json({ error: 'no report yet' });
   res.status(204).end();
 });
