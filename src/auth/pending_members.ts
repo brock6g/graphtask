@@ -6,7 +6,7 @@
 //
 // Email is stored case-folded; matching is always lower-cased.
 import pool from '../db.ts';
-import type { PendingMemberRow } from '../db/rows.ts';
+import type { NoRows, PendingMemberRow } from '../db/rows.ts';
 import type { MemberRole } from '../db/rows.ts';
 
 export async function addPending(
@@ -78,29 +78,29 @@ export async function claimPendingByEmail(
   if (!userId || !email) return [];
   const client = await pool.connect();
   try {
-    await client.query('BEGIN');
+    await client.query<NoRows>('BEGIN');
     const pending = await client.query<{ graph_id: string; role: MemberRole }>(
       `SELECT graph_id, role FROM pending_members WHERE email = $1 FOR UPDATE`,
       [email],
     );
     const claimed: string[] = [];
     for (const row of pending.rows) {
-      await client.query(
+      await client.query<NoRows>(
         `INSERT INTO graph_members (graph_id, user_id, role)
          VALUES ($1, $2, $3)
          ON CONFLICT (graph_id, user_id) DO UPDATE SET role = EXCLUDED.role`,
         [row.graph_id, userId, row.role],
       );
-      await client.query(
+      await client.query<NoRows>(
         'DELETE FROM pending_members WHERE graph_id = $1 AND email = $2',
         [row.graph_id, email],
       );
       claimed.push(row.graph_id);
     }
-    await client.query('COMMIT');
+    await client.query<NoRows>('COMMIT');
     return claimed;
   } catch (err) {
-    await client.query('ROLLBACK');
+    await client.query<NoRows>('ROLLBACK');
     throw err;
   } finally {
     client.release();

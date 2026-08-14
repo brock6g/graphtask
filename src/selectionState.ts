@@ -54,7 +54,7 @@ export interface SelectionInput {
 const state = new Map<string, Map<string, SelectionState>>();
 const listeners = new Set<SelectionListener>();
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object';
 }
 
@@ -91,7 +91,7 @@ function sanitizeIdArray(value: unknown): number[] {
 }
 
 function sanitizeAnchor(value: unknown): SelectionAnchor | null {
-  if (!isRecord(value)) return null;
+  if (!isObject(value)) return null;
   const kind: SelectionAnchorKind | null =
     value.kind === 'edge' ? 'edge' : value.kind === 'node' ? 'node' : null;
   if (!kind) return null;

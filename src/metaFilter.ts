@@ -12,6 +12,7 @@
 // — never during traversal (see routes/context.js bridge rule).
 
 import { errorMessage } from './errors.ts';
+import { isRecord } from './value.ts';
 
 const COMPARATORS = new Set([
   '$eq',
@@ -26,10 +27,6 @@ const COMPARATORS = new Set([
 
 type MetaRecord = Record<string, unknown>;
 type Matcher = (meta: MetaRecord) => boolean;
-
-function isRecord(value: unknown): value is MetaRecord {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 
 function isArray(value: unknown): value is unknown[] {
   return Array.isArray(value);

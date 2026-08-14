@@ -16,6 +16,8 @@
 // White_Space property. Beyond Zs that adds U+2028 (Zl) and U+2029 (Zp) —
 // the remaining White_Space members (VT/FF/NEL) are Cc, removed by isControl
 // in both implementations, so Zs + these two code points is exactly equal.
+import { isRecord } from '../../value.ts';
+
 function isWhitespace(cp: number): boolean {
   if (cp === 0x09 || cp === 0x0a || cp === 0x0d) return true;
   if (cp === 0x2028 || cp === 0x2029) return true;
@@ -240,10 +242,6 @@ export function createWordPieceTokenizer(
       return Uint32Array.from(ids);
     },
   };
-}
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 
 export default { createWordPieceTokenizer, bertNormalize, bertPreTokenize };

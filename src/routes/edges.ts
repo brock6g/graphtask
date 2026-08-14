@@ -14,7 +14,7 @@ import {
 import type { EdgePurpose, EdgeType } from '../edgePurpose.ts';
 import { isErrorWithCode } from '../errors.ts';
 import { isRecord, requestBody } from '../http/requestBody.ts';
-import type { EdgeRow } from '../db/rows.ts';
+import type { EdgeRow, NoRows } from '../db/rows.ts';
 
 // Re-export the pure derivation helpers so existing importers (batch.ts, tests)
 // can keep pulling them from the edges route module.
@@ -206,7 +206,9 @@ router.post<{ gid: string }>('/', async (req, res) => {
     const row = await withTx(async (client) => {
       // Serialize concurrent edge writers in this graph so the cycle check below
       // can't be raced. Reads still proceed (SHARE ROW EXCLUSIVE allows SELECT).
-      await client.query('LOCK TABLE edges IN SHARE ROW EXCLUSIVE MODE');
+      await client.query<NoRows>(
+        'LOCK TABLE edges IN SHARE ROW EXCLUSIVE MODE',
+      );
       await assertEndpointsInGraph(client, gid, source_id, target_id);
 
       if (type === 'dependency') {
@@ -321,7 +323,9 @@ router.post<{ gid: string }>('/bulk', async (req, res) => {
   let insertFailedAt: number | undefined;
   try {
     const rows = await withTx(async (client) => {
-      await client.query('LOCK TABLE edges IN SHARE ROW EXCLUSIVE MODE');
+      await client.query<NoRows>(
+        'LOCK TABLE edges IN SHARE ROW EXCLUSIVE MODE',
+      );
 
       // Verify every referenced task belongs to this graph in one shot.
       const allTaskIds = [
@@ -537,7 +541,9 @@ router.patch<{ gid: string; id: string }>(
 
     try {
       const row = await withTx(async (client) => {
-        await client.query('LOCK TABLE edges IN SHARE ROW EXCLUSIVE MODE');
+        await client.query<NoRows>(
+          'LOCK TABLE edges IN SHARE ROW EXCLUSIVE MODE',
+        );
         await assertEndpointsInGraph(client, gid, newSource, newTarget);
 
         if (newType === 'dependency') {

@@ -61,11 +61,10 @@ async function api(method, path, body, writer) {
     headers['X-Writer-Name'] = writer;
   }
   const t0 = performance.now();
-  const res = await fetch(`${BASE}${path}`, {
-    method,
-    headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  const options = { method, headers };
+  if (body !== undefined && method !== 'GET' && method !== 'HEAD')
+    options.body = JSON.stringify(body);
+  const res = await fetch(`${BASE}${path}`, options);
   const ms = performance.now() - t0;
   let json = null;
   try {
@@ -113,7 +112,9 @@ async function waitUp() {
     } catch {
       /* not yet */
     }
-    await new Promise((r) => setTimeout(r, 500));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 500);
+    });
   }
   throw new Error('load-test server never came up');
 }

@@ -11,6 +11,7 @@ import { Router } from 'express';
 import { createToken, listTokens, revokeToken } from '../auth/agent_tokens.ts';
 import { requireUser, requireBrowserUser } from '../auth/require.ts';
 import pool from '../db.ts';
+import type { NoRows } from '../db/rows.ts';
 import { requestBody } from '../http/requestBody.ts';
 
 const router = Router();
@@ -85,7 +86,7 @@ router.put('/prefs', requireUser, async (req, res) => {
       .status(400)
       .json({ error: 'agent_follow_default must be boolean' });
   }
-  await pool.query(
+  await pool.query<NoRows>(
     `INSERT INTO user_prefs (user_id, agent_follow_default, updated_at)
      VALUES ($1, $2, NOW())
      ON CONFLICT (user_id) DO UPDATE SET

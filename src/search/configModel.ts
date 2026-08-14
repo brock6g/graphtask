@@ -29,6 +29,7 @@ import type {
   ProviderBackend,
 } from './types.ts';
 import type { EdgeType } from '../edgePurpose.ts';
+import { isRecord } from '../value.ts';
 
 // ───────────────────────────── the validated model ──────────────────────────
 
@@ -182,9 +183,7 @@ export interface SearchConfigInput {
 
 // ───────────────────────────── narrowing machinery ──────────────────────────
 
-export function isPlainObject(v: unknown): v is Record<string, unknown> {
-  return v != null && typeof v === 'object' && !Array.isArray(v);
-}
+export const isPlainObject = isRecord;
 
 function isUnknownArray(v: unknown): v is unknown[] {
   return Array.isArray(v);

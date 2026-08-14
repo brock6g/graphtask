@@ -21,9 +21,9 @@ if [ ! -d node_modules ]; then
   exit 1
 fi
 
-npx --no-install oxlint src || { echo "guardrails: oxlint failed — run 'npm run lint:fix' for autofixable issues"; exit 1; }
+npx --no-install oxlint src scripts || { echo "guardrails: oxlint failed — run 'npm run lint:fix' for autofixable issues"; exit 1; }
 npx --no-install oxfmt --check src scripts || { echo "guardrails: formatting drift — run 'npm run format'"; exit 1; }
-node scripts/quality-gate.mjs || { echo "guardrails: thermo-nuclear quality gate failed (any/!/casts/@ts-*/1k-lines/.js-in-src)"; exit 1; }
+npm run quality-gate || { echo "guardrails: thermo-nuclear quality gate failed (self-tests/any/!/casts/@ts-*/1k-lines/.js-in-src)"; exit 1; }
 npx --no-install tsc --noEmit || { echo "guardrails: tsc --noEmit failed"; exit 1; }
 
 exit 0

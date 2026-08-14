@@ -19,7 +19,9 @@ import pg from 'pg';
 import type { Pool } from 'pg';
 
 import { resolveConnectionString } from '../db/connectionString.ts';
+import type { NoRows } from '../db/rows.ts';
 import { errorMessage } from '../errors.ts';
+import { isRecord } from '../value.ts';
 import type { EmbeddingProvider } from './types.ts';
 import {
   chunkStoreAvailable,
@@ -150,7 +152,7 @@ export function createChunkIndexer({
     });
 
     await client.connect();
-    await client.query('LISTEN graph_change');
+    await client.query<NoRows>('LISTEN graph_change');
     listenClient = client;
   }
 
@@ -212,10 +214,6 @@ export function createChunkIndexer({
       while (draining) await draining;
     },
   };
-}
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 
 export default { createChunkIndexer };

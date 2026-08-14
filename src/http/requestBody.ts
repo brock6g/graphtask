@@ -8,10 +8,9 @@
 // selectionState's own sanitizer, which reads the same fields).
 
 import type { Request } from 'express';
+import { isRecord } from '../value.ts';
 
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
+export { isRecord };
 
 export function requestBody(req: Request): Record<string, unknown> {
   const body: unknown = req.body;

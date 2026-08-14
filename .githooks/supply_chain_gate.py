@@ -186,14 +186,24 @@ def main():
     fresh = []
     origin_pins = collect_pins(read_origin)
     changed = [p for p in pins if p not in origin_pins]
+    age_checked = 0
+    age_skipped = 0
+    age_registry_unavailable = 0
     if changed and os.environ.get("SUPPLY_GATE_ALLOW_FRESH") != "1":
-        for eco, name, ver in changed[:40]:
+        for eco, name, ver in changed:
             try:
                 age = release_age_days(eco, name, ver)
             except Exception:
+                age_registry_unavailable += 1
                 continue  # registry hiccup: don't block on the age check alone
-            if age is not None and age < MIN_AGE_DAYS:
+            if age is None:
+                age_registry_unavailable += 1
+                continue  # missing release metadata is not a cooling-off block
+            age_checked += 1
+            if age < MIN_AGE_DAYS:
                 fresh.append((name, ver, age))
+    elif changed:
+        age_skipped = len(changed)
 
     ok = True
     for name, ver, mal in malicious:
@@ -209,7 +219,10 @@ def main():
     if ok:
         print(
             f"[supply-gate] OK — {len(pins)} pins checked against OSV"
-            + (f", {len(changed)} changed pins age-checked" if changed else "")
+            + (
+                f"; changed pins age check: {age_checked} checked, "
+                f"{age_skipped} skipped, {age_registry_unavailable} registry-unavailable"
+            )
             + (f"; {len(vulns)} non-blocking advisories above" if vulns else "")
         )
         return 0

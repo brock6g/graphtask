@@ -46,6 +46,7 @@
     "eslint/eqeqeq": ["error", "smart"],
     "eslint/no-throw-literal": "error",
     "eslint/no-async-promise-executor": "error",
+    "eslint/no-promise-executor-return": "error",
     "eslint/no-constant-condition": "error",
     "eslint/no-dupe-else-if": "error",
     "eslint/no-self-assign": "error",
@@ -77,7 +78,6 @@
     "eslint/require-await": "off",
     "eslint/no-await-in-loop": "off",
     "eslint/no-unmodified-loop-condition": "off",
-    "eslint/no-promise-executor-return": "off",
     "import/no-named-as-default-member": "off",
     "unicorn/no-null": "off",
     "import/no-default-export": "off"

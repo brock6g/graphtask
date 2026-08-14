@@ -18,6 +18,8 @@ export type JsonValue =
   | JsonValue[]
   | { [key: string]: JsonValue };
 
+export type NoRows = never;
+
 // graphs.settings is JSONB NOT NULL with a CHECK that it is an object, and
 // per-graph settings are deliberately extensible (schema comment: future
 // per-graph settings can be added without a schema change). An explicit JSON

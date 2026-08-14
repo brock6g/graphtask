@@ -2,6 +2,7 @@ import YAML from 'yaml';
 
 import { errorMessage } from './errors.ts';
 import type { JsonValue } from './db/rows.ts';
+import { isRecord } from './value.ts';
 
 const FENCE = '---';
 
@@ -209,5 +210,5 @@ export function applyDefaults(meta: TaskMeta): TaskMeta {
 // array frontmatter) can never validate as a node, so it degrades to the
 // empty bag — the same downstream behavior the loose original had.
 function isMetaRecord(value: unknown): value is TaskMeta {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
+  return isRecord(value);
 }

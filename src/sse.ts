@@ -5,8 +5,10 @@
 import pg from 'pg';
 import type { ServerResponse } from 'node:http';
 
+import type { NoRows } from './db/rows.ts';
 import { resolveConnectionString } from './db/connectionString.ts';
 import { errorMessage } from './errors.ts';
+import { isRecord } from './value.ts';
 
 const subscribers = new Map<string, Set<ServerResponse>>(); // graphId → Set<Response>
 let listenClient: pg.Client | null = null;
@@ -31,10 +33,6 @@ export function releaseSlot(): void {
 
 export function getActiveConnectionCount(): number {
   return activeConnections;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 async function startListener(): Promise<void> {
@@ -78,7 +76,7 @@ async function startListener(): Promise<void> {
   });
 
   await client.connect();
-  await client.query('LISTEN graph_change');
+  await client.query<NoRows>('LISTEN graph_change');
   listenClient = client;
   console.log('[sse] listening on graph_change');
 }

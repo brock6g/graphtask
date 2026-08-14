@@ -13,6 +13,7 @@ import { Router } from 'express';
 import { withTx } from '../db.ts';
 import pool from '../db.ts';
 import { requireUser } from '../auth/require.ts';
+import type { NoRows } from '../db/rows.ts';
 import { requestBody } from '../http/requestBody.ts';
 
 const router = Router({ mergeParams: true });
@@ -41,7 +42,7 @@ router.put<{ gid: string }>('/me', requireUser, async (req, res) => {
     return res.status(400).json({ error: 'agent_follow must be boolean' });
   }
   await withTx(async (client) => {
-    await client.query(
+    await client.query<NoRows>(
       `INSERT INTO user_graph_prefs (user_id, graph_id, agent_follow, updated_at)
        VALUES ($1, $2, $3, NOW())
        ON CONFLICT (user_id, graph_id) DO UPDATE SET
@@ -49,7 +50,7 @@ router.put<{ gid: string }>('/me', requireUser, async (req, res) => {
          updated_at = NOW()`,
       [user.id, gid, agent_follow],
     );
-    await client.query(
+    await client.query<NoRows>(
       `INSERT INTO user_prefs (user_id, agent_follow_default, updated_at)
        VALUES ($1, $2, NOW())
        ON CONFLICT (user_id) DO UPDATE SET

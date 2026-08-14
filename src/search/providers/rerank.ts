@@ -5,6 +5,7 @@
 // local TEI and Modal differ only by url/model/auth.
 
 import type { RerankProvider } from '../types.ts';
+import { isRecord } from '../../value.ts';
 import { authHeaders, postJson } from './http.ts';
 import type { JsonFetch } from './http.ts';
 
@@ -111,9 +112,10 @@ function createLocalOnnxRerankProvider(
           try {
             const mod: unknown = await import('@huggingface/transformers');
             lib = isTransformersRerankLib(mod) ? mod : undefined;
-          } catch {
+          } catch (err) {
             throw new Error(
               "rerank backend 'local-onnx' needs the optional '@huggingface/transformers' package — run: npm install @huggingface/transformers",
+              { cause: err },
             );
           }
         }
@@ -213,10 +215,6 @@ function createHttpRerankProvider(
       return scores.map(Number);
     },
   };
-}
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 
 export default { createRerankProvider };

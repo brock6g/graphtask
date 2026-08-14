@@ -23,6 +23,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { errorMessage } from '../../errors.ts';
+import { isRecord } from '../../value.ts';
 import type { EmbeddingProvider } from '../types.ts';
 import { createWordPieceTokenizer } from './wordpiece.ts';
 import type { WordPieceTokenizer } from './wordpiece.ts';
@@ -41,18 +42,76 @@ const MAGIC = 'GTSE1\n';
 export type GtseDtype = 'int8' | 'f32';
 
 export interface GtseHeader {
-  format: string;
+  format: 'GTSE1';
   model: string;
   sourceModel: string;
   vocabSize: number;
   dim: number;
   srcDim: number;
   dtype: GtseDtype;
-  quant: string | null;
+  quant: 'absmax-row' | null;
   tokenizer: string;
-  pooling: string;
-  normalize: string;
-  specialTokens: boolean;
+  pooling: 'mean';
+  normalize: 'l2-by-provider';
+  specialTokens: false;
+}
+
+function isPositiveInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0;
+}
+
+function parseGtseHeader(value: unknown): GtseHeader {
+  if (!isRecord(value))
+    throw new Error('invalid GTSE header: expected a JSON object');
+  const {
+    format,
+    model,
+    sourceModel,
+    vocabSize,
+    dim,
+    srcDim,
+    dtype,
+    quant,
+    tokenizer,
+    pooling,
+    normalize,
+    specialTokens,
+  } = value;
+  if (
+    format !== 'GTSE1' ||
+    typeof model !== 'string' ||
+    typeof sourceModel !== 'string' ||
+    !isPositiveInteger(vocabSize) ||
+    !isPositiveInteger(dim) ||
+    !isPositiveInteger(srcDim) ||
+    (dtype !== 'int8' && dtype !== 'f32') ||
+    (dtype === 'int8' ? quant !== 'absmax-row' : quant !== null) ||
+    typeof tokenizer !== 'string' ||
+    pooling !== 'mean' ||
+    normalize !== 'l2-by-provider' ||
+    specialTokens !== false
+  ) {
+    throw new Error(
+      'invalid GTSE header: expected GTSE1 model, table, dimension, dtype, and tokenizer metadata',
+    );
+  }
+  if (dim > srcDim)
+    throw new Error(`invalid GTSE header: dim ${dim} exceeds srcDim ${srcDim}`);
+  const normalizedQuant = dtype === 'int8' ? 'absmax-row' : null;
+  return {
+    format,
+    model,
+    sourceModel,
+    vocabSize,
+    dim,
+    srcDim,
+    dtype,
+    quant: normalizedQuant,
+    tokenizer,
+    pooling,
+    normalize,
+    specialTokens,
+  };
 }
 
 // Discriminated on scales presence: int8 artifacts always carry row scales;
@@ -147,9 +206,10 @@ export function parseGtse(buf: Buffer): GtseArtifact {
     throw new Error('not a GTSE1 artifact (bad magic)');
   }
   const headerLen = buf.readUInt32LE(6);
-  const header: GtseHeader = JSON.parse(
+  const headerValue: unknown = JSON.parse(
     buf.subarray(10, 10 + headerLen).toString('utf8'),
   );
+  const header = parseGtseHeader(headerValue);
   const { vocabSize, dim } = header;
   let off = 10 + headerLen;
 
@@ -304,8 +364,11 @@ export function createStaticEmbeddingProvider(
       for (let i = 0; i < texts.length; i += batchSize) {
         for (const t of texts.slice(i, i + batchSize))
           out.push(embedOne(model, t));
-        if (i + batchSize < texts.length)
-          await new Promise((r) => setImmediate(r));
+        if (i + batchSize < texts.length) {
+          await new Promise<void>((resolve) => {
+            setImmediate(resolve);
+          });
+        }
       }
       return out;
     },

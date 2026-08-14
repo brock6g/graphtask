@@ -17,6 +17,7 @@
 //         human-vs-human: writer wins (last-write-wins per field).
 
 import type { WriterType } from './writerType.ts';
+import { isRecord } from './value.ts';
 
 export type FlatFields = Record<string, unknown>;
 
@@ -36,13 +37,6 @@ export function deepEqual(a: unknown, b: unknown): boolean {
   if (a == null || b == null) return false;
   if (typeof a !== 'object' || typeof b !== 'object') return false;
   return JSON.stringify(a) === JSON.stringify(b);
-}
-
-// Object.entries needs a string-keyed view; every call site hands us plain
-// objects (PG rows, flattenTask/flattenEdge results). Narrow once so the
-// entries overload returns [string, unknown][] instead of [string, any][].
-function isRecord(value: unknown): value is FlatFields {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 // Promote one level of a nested column (a JSONB like `meta` or `settings`)

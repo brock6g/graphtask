@@ -10,6 +10,7 @@
 // a dependency yet), so selecting it fails loudly rather than silently no-op.
 
 import type { EmbeddingProvider } from '../types.ts';
+import { isRecord } from '../../value.ts';
 import { authHeaders, postJson, l2normalize } from './http.ts';
 import type { JsonFetch } from './http.ts';
 import { createStaticEmbeddingProvider } from './staticEmbedding.ts';
@@ -101,9 +102,10 @@ function createLocalOnnxProvider(
           try {
             const mod: unknown = await import('@huggingface/transformers');
             lib = isTransformersLib(mod) ? mod : undefined;
-          } catch {
+          } catch (err) {
             throw new Error(
               "embedding backend 'local-onnx' needs the optional '@huggingface/transformers' package — run: npm install @huggingface/transformers",
+              { cause: err },
             );
           }
         }
@@ -212,10 +214,6 @@ function createHttpEmbeddingProvider(
       return out;
     },
   };
-}
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 
 export default { createEmbeddingProvider };

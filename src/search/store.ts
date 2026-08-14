@@ -17,6 +17,7 @@
 
 import type { Pool } from 'pg';
 
+import type { NoRows } from '../db/rows.ts';
 import { errorMessage } from '../errors.ts';
 import type { EmbeddingProvider } from './types.ts';
 import { splitMarkdown, contentSha } from './chunking.ts';
@@ -69,21 +70,23 @@ export async function ensureStoreVersion(
   if (columnDim !== dim) {
     const client = await pool.connect();
     try {
-      await client.query('BEGIN');
+      await client.query<NoRows>('BEGIN');
       // Old-dim vectors can't be cast; they're stale by definition. Purge,
       // re-type, rebuild the HNSW index (same params as db/schema.sql).
-      await client.query('DELETE FROM task_chunks');
-      await client.query('DROP INDEX IF EXISTS task_chunks_embedding_idx');
-      await client.query(
+      await client.query<NoRows>('DELETE FROM task_chunks');
+      await client.query<NoRows>(
+        'DROP INDEX IF EXISTS task_chunks_embedding_idx',
+      );
+      await client.query<NoRows>(
         `ALTER TABLE task_chunks ALTER COLUMN embedding TYPE halfvec(${dim})`,
       );
-      await client.query(
+      await client.query<NoRows>(
         `CREATE INDEX task_chunks_embedding_idx ON task_chunks
           USING hnsw (embedding halfvec_cosine_ops) WITH (m = 16, ef_construction = 64)`,
       );
-      await client.query('COMMIT');
+      await client.query<NoRows>('COMMIT');
     } catch (err) {
-      await client.query('ROLLBACK');
+      await client.query<NoRows>('ROLLBACK');
       throw err;
     } finally {
       client.release();
@@ -93,7 +96,7 @@ export async function ensureStoreVersion(
 
   // Same dim, different model (e.g. two 384-wide models): the widths agree but
   // the spaces don't — purge the other model's rows so ANN never mixes them.
-  const purged = await pool.query(
+  const purged = await pool.query<Record<string, never>>(
     'DELETE FROM task_chunks WHERE embedding_model <> $1',
     [provider.modelId],
   );
@@ -165,10 +168,12 @@ async function writeChunks(
 ): Promise<void> {
   const client = await pool.connect();
   try {
-    await client.query('BEGIN');
-    await client.query('DELETE FROM task_chunks WHERE task_id = $1', [taskId]);
+    await client.query<NoRows>('BEGIN');
+    await client.query<NoRows>('DELETE FROM task_chunks WHERE task_id = $1', [
+      taskId,
+    ]);
     for (let i = 0; i < chunks.length; i++) {
-      await client.query(
+      await client.query<NoRows>(
         `INSERT INTO task_chunks
            (task_id, graph_id, chunk_index, chunk_text, content_sha, embedding_model, embedding)
          VALUES ($1, $2, $3, $4, $5, $6, $7::halfvec)`,
@@ -183,9 +188,9 @@ async function writeChunks(
         ],
       );
     }
-    await client.query('COMMIT');
+    await client.query<NoRows>('COMMIT');
   } catch (err) {
-    await client.query('ROLLBACK');
+    await client.query<NoRows>('ROLLBACK');
     throw err;
   } finally {
     client.release();
@@ -440,15 +445,17 @@ export async function annSearchChunks(
   const gids = Array.isArray(gid) ? gid : [gid];
   const client = await pool.connect();
   try {
-    await client.query('BEGIN');
+    await client.query<NoRows>('BEGIN');
     if (iterativeScanSupported !== false) {
       try {
-        await client.query("SET LOCAL hnsw.iterative_scan = 'strict_order'");
+        await client.query<NoRows>(
+          "SET LOCAL hnsw.iterative_scan = 'strict_order'",
+        );
         iterativeScanSupported = true;
       } catch {
         iterativeScanSupported = false;
-        await client.query('ROLLBACK');
-        await client.query('BEGIN');
+        await client.query<NoRows>('ROLLBACK');
+        await client.query<NoRows>('BEGIN');
       }
     }
     const { rows } = await client.query<AnnRow>(
@@ -459,11 +466,11 @@ export async function annSearchChunks(
         LIMIT $4`,
       [vectorLiteral(vector), gids, modelId, limit],
     );
-    await client.query('COMMIT');
+    await client.query<NoRows>('COMMIT');
     return rows;
   } catch (err) {
     try {
-      await client.query('ROLLBACK');
+      await client.query<NoRows>('ROLLBACK');
     } catch {
       /* connection already dead */
     }

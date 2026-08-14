@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveConnectionString } from './db/connectionString.ts';
+import type { NoRows } from './db/rows.ts';
 
 export { resolveConnectionString };
 
@@ -19,7 +20,7 @@ export async function applySchema(targetPool: Pool): Promise<void> {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const schemaPath = path.join(here, '..', 'db', 'schema.sql');
   const sql = fs.readFileSync(schemaPath, 'utf8');
-  await targetPool.query(sql);
+  await targetPool.query<NoRows>(sql);
 }
 
 const pool = createPool(resolveConnectionString());
@@ -29,12 +30,12 @@ export async function withTx<T>(
 ): Promise<T> {
   const client = await pool.connect();
   try {
-    await client.query('BEGIN');
+    await client.query<NoRows>('BEGIN');
     const result = await fn(client);
-    await client.query('COMMIT');
+    await client.query<NoRows>('COMMIT');
     return result;
   } catch (err) {
-    await client.query('ROLLBACK');
+    await client.query<NoRows>('ROLLBACK');
     throw err;
   } finally {
     client.release();

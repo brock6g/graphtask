@@ -8,11 +8,12 @@
     "eval": "node eval/run-eval.js",
     "start": "ulimit -Sn 65535 2>/dev/null || ulimit -Sn $(ulimit -Hn) 2>/dev/null || true; node --env-file=.env src/server.ts",
     "typecheck": "tsc --noEmit",
-    "lint": "oxlint src",
-    "lint:fix": "oxlint --fix src",
+    "lint": "oxlint src scripts",
+    "lint:fix": "oxlint --fix src scripts",
     "format": "oxfmt src scripts",
     "format:check": "oxfmt --check src scripts",
-    "quality-gate": "node scripts/quality-gate.mjs",
+    "test:quality-gate": "node --test scripts/quality-gate-self-test.mjs",
+    "quality-gate": "npm run test:quality-gate && node scripts/quality-gate.mjs",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm run quality-gate && npm test && npm run eval"
   },
   "engines": {

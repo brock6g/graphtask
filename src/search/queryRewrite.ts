@@ -33,6 +33,7 @@
 
 import { postJson } from './providers/http.ts';
 import type { JsonFetch } from './providers/http.ts';
+import { isRecord } from '../value.ts';
 
 const DEFAULT_MAX_TOKENS = 120;
 
@@ -138,10 +139,6 @@ const PROVIDERS = {
 
 function isRewriteProviderName(v: string): v is QueryRewriteProviderName {
   return v === 'anthropic' || v === 'groq';
-}
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 
 // The rewrite prompt. Kept terse and example-led: expand the INTENT into the

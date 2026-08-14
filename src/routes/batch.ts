@@ -21,7 +21,7 @@ import {
 import type { EdgePurpose, EdgeType } from '../edgePurpose.ts';
 import { isErrorWithCode } from '../errors.ts';
 import { isRecord, requestBody } from '../http/requestBody.ts';
-import type { EdgeRow, TaskRow } from '../db/rows.ts';
+import type { EdgeRow, NoRows, TaskRow } from '../db/rows.ts';
 import type { WriterType } from '../writerType.ts';
 
 // Batch upsert (E14.1) — write many nodes + edges in ONE transactional call.
@@ -338,7 +338,9 @@ router.post<{ gid: string }>('/', async (req, res) => {
 
       // Serialize edge writers + freeze the graph for the cycle check, exactly
       // as the single + bulk edge routes do.
-      await client.query('LOCK TABLE edges IN SHARE ROW EXCLUSIVE MODE');
+      await client.query<NoRows>(
+        'LOCK TABLE edges IN SHARE ROW EXCLUSIVE MODE',
+      );
 
       const writerCtx = (
         currentRow: {

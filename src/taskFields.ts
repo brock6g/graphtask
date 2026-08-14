@@ -9,6 +9,7 @@
 
 import type { TaskMeta } from './markdown.ts';
 import type { FlatFields } from './merge.ts';
+import { isRecord } from './value.ts';
 
 export const BODY_KEY = '__body__';
 
@@ -28,7 +29,7 @@ export function flattenTask(meta: TaskMeta, body: string): TaskFlatFields {
 // values, so the record check is the only assertion needed to re-establish
 // the domain contract; `__body__` is narrowed to its string contract.
 function isTaskMetaBag(value: unknown): value is TaskMeta {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
+  return isRecord(value);
 }
 
 export function unflattenTask(flat: FlatFields): {
