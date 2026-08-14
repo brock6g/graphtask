@@ -158,11 +158,19 @@ describe('report write leaves the staleness baseline (graphs.updated_at) untouch
   // task/edge frames.
   it('a regenerate PUT (UPDATE branch) keeps the notify isolated: one report frame, ZERO tasks/edges', async () => {
     const gid = await makeLegacyGraph();
-    await request(app).put(url(gid)).send({ title: 'First', body: 'x' }); // INSERT
-
     const frames = [];
     const fakeRes = { write: (chunk) => frames.push(String(chunk)) };
     subscribe(gid, fakeRes);
+
+    const initial = await request(app).put(url(gid)).send({ title: 'First', body: 'x' });
+    expect(initial.status).toBe(200);
+    const inserted = await waitFor(() =>
+      parseFrames(frames).some(
+        (e) => e.graph_id === gid && e.kind === 'report' && e.op === 'INSERT',
+      ),
+    );
+    expect(inserted).toBe(true);
+    frames.length = 0;
 
     const put = await request(app).put(url(gid)).send({ title: 'Regen', body: 'y', regenerated: true }); // UPDATE
     expect(put.status).toBe(200);
