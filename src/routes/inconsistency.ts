@@ -10,6 +10,7 @@ import pool from '../db.ts';
 import { findSignedInconsistencies } from '../signedCycles.ts';
 import { requestBody } from '../http/requestBody.ts';
 import { intInRange } from './_validate.ts';
+import type { EdgePurpose } from '../edgePurpose.ts';
 
 const router = Router({ mergeParams: true });
 
@@ -43,7 +44,7 @@ router.post<{ gid: string }>('/', async (req, res, next) => {
     }
 
     // Only the signed edges matter; pull just those (purpose lives on the edge).
-    const { rows: edges } = await pool.query<{ source_id: number; target_id: number; purpose: string }>(
+    const { rows: edges } = await pool.query<{ source_id: number; target_id: number; purpose: EdgePurpose }>(
       `SELECT source_id, target_id, purpose FROM edges
         WHERE graph_id = $1 AND purpose IN ('supports', 'contradicts')`,
       [gid],

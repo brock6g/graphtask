@@ -11,6 +11,8 @@
 // ignored. This is never a write guard and never auto-resolves — it surfaces
 // structure for a human to adjudicate (like a merge conflict).
 
+import type { EdgePurpose } from './edgePurpose.ts';
+
 const SIGNED_PURPOSES = new Set(['supports', 'contradicts']);
 
 // Either shape we get fed: PG rows ({source_id,target_id,purpose}) or
@@ -20,7 +22,7 @@ export interface SignedEdgeInput {
   target?: number | string | null;
   source_id?: number | string | null;
   target_id?: number | string | null;
-  purpose: string;
+  purpose: EdgePurpose;
 }
 
 export interface SignedCycleEdge {

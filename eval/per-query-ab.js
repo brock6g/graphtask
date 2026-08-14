@@ -1,6 +1,7 @@
 // E10: per-query paired A/B (rerank on/off) + sign test + qrel-subset splits.
 import fs from 'fs';
-import { resolveConnectionString, createPool } from '../src/db.ts';
+import { createPool } from '../src/db.ts';
+import { resolveConnectionString } from '../src/db/connectionString.ts';
 import { assemblePipeline, loadCorpus } from '../src/search/service.ts';
 import { createEmbeddingProvider } from '../src/search/providers/embedding.ts';
 import { createRerankProvider } from '../src/search/providers/rerank.ts';

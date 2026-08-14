@@ -2,6 +2,9 @@ import pg, { type Pool, type PoolClient, type QueryResultRow } from 'pg';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolveConnectionString } from './db/connectionString.ts';
+
+export { resolveConnectionString };
 
 export function createPool(connectionString: string): Pool {
   return new pg.Pool({ connectionString });
@@ -17,21 +20,6 @@ export async function applySchema(targetPool: Pool): Promise<void> {
   const schemaPath = path.join(here, '..', 'db', 'schema.sql');
   const sql = fs.readFileSync(schemaPath, 'utf8');
   await targetPool.query(sql);
-}
-
-// Exported for modules that need their own dedicated connection to the same
-// database (the search indexer's LISTEN client; the SSE listener).
-export function resolveConnectionString(): string {
-  if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
-  const bootstrap = process.env.PG_BOOTSTRAP_URL;
-  const dbName = process.env.DATABASE_NAME;
-  if (bootstrap && dbName) {
-    // Replace the path of PG_BOOTSTRAP_URL with our own DATABASE_NAME.
-    const u = new URL(bootstrap);
-    u.pathname = `/${dbName}`;
-    return u.toString();
-  }
-  return 'postgresql://postgres@localhost/graphtask';
 }
 
 const pool = createPool(resolveConnectionString());

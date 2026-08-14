@@ -18,8 +18,8 @@
 import pg from 'pg';
 import type { Pool } from 'pg';
 
+import { resolveConnectionString } from '../db/connectionString.ts';
 import { errorMessage } from '../errors.ts';
-import { resolveConnectionString } from '../db.ts';
 import type { EmbeddingProvider } from './types.ts';
 import { chunkStoreAvailable, ensureStoreVersion, syncTasks, syncAll } from './store.ts';
 

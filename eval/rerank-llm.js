@@ -20,7 +20,8 @@
 
 import fs from 'fs';
 import path from 'path';
-import { resolveConnectionString, createPool } from '../src/db.ts';
+import { createPool } from '../src/db.ts';
+import { resolveConnectionString } from '../src/db/connectionString.ts';
 import { SearchService } from '../src/search/service.ts';
 import { scoreQuery, meanScores } from './metrics.js';
 

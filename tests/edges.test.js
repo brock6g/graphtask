@@ -428,6 +428,7 @@ describe('Edge CRUD', () => {
         });
       expect(res.status).toBe(400);
       expect(res.body.error).toMatch(/cycle/i);
+      expect(res.body.failedAt).toBe(0);
       const list = await request(app).get(edgesUrl());
       expect(list.body).toHaveLength(0);
     });

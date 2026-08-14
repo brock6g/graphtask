@@ -12,6 +12,7 @@ import type { EdgePurpose, EdgeType } from '../edgePurpose.ts';
 import { isErrorWithCode } from '../errors.ts';
 import { isRecord, requestBody } from '../http/requestBody.ts';
 import type { EdgeRow, TaskRow } from '../db/rows.ts';
+import type { WriterType } from '../writerType.ts';
 
 // Batch upsert (E14.1) — write many nodes + edges in ONE transactional call.
 // Built for dynamic-workflow write-back: an orchestrator commits a whole round
@@ -262,7 +263,7 @@ router.post<{ gid: string }>('/', async (req, res) => {
       await client.query('LOCK TABLE edges IN SHARE ROW EXCLUSIVE MODE');
 
       const writerCtx = (
-        currentRow: { last_modified_by: string | null; last_modified_by_user: string | null },
+        currentRow: { last_modified_by: WriterType | null; last_modified_by_user: string | null },
         protectedKeys: string[],
       ): MergeContext => ({
         writerType: req.writerType,

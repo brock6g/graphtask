@@ -59,6 +59,39 @@ describe('validateConfig', () => {
   it('defaults dense.chunkTopK to 50 and rejects non-positive values (#226)', () => {
     expect(validateConfig({}).config.dense.chunkTopK).toBe(50);
     expect(validateConfig({ dense: { chunkTopK: 0 } }).errors.join()).toMatch(/chunkTopK/);
+    const malformed = [
+      ['fusion.weights', { fusion: { weights: 'not-an-array' } }],
+      ['fusion.weights', { fusion: { weights: [1, 'wide'] } }],
+      ['queryRewrite.model', { queryRewrite: { model: 42 } }],
+      ['queryRewrite.baseUrl', { queryRewrite: { baseUrl: { host: 'example.test' } } }],
+      ['providers.embedding.url', { providers: { embedding: { url: 42 } } }],
+      ['providers.embedding.model', { providers: { embedding: { model: {} } } }],
+      ['providers.embedding.token', { providers: { embedding: { token: [] } } }],
+      ['providers.embedding.modalKey', { providers: { embedding: { modalKey: 42 } } }],
+      ['providers.embedding.modalSecret', { providers: { embedding: { modalSecret: {} } } }],
+      ['providers.embedding.timeoutMs', { providers: { embedding: { timeoutMs: 'slow' } } }],
+      ['providers.embedding.retries', { providers: { embedding: { retries: {} } } }],
+      ['providers.embedding.dim', { providers: { embedding: { dim: 'wide' } } }],
+      ['providers.embedding.batchSize', { providers: { embedding: { batchSize: 'batch' } } }],
+      ['providers.embedding.queryPrefix', { providers: { embedding: { queryPrefix: 42 } } }],
+      ['providers.embedding.staticDir', { providers: { embedding: { staticDir: {} } } }],
+      ['providers.rerank.url', { providers: { rerank: { url: 42 } } }],
+      ['providers.rerank.model', { providers: { rerank: { model: {} } } }],
+      ['providers.rerank.token', { providers: { rerank: { token: [] } } }],
+      ['providers.rerank.modalKey', { providers: { rerank: { modalKey: 42 } } }],
+      ['providers.rerank.modalSecret', { providers: { rerank: { modalSecret: {} } } }],
+      ['providers.rerank.timeoutMs', { providers: { rerank: { timeoutMs: 'slow' } } }],
+      ['providers.rerank.retries', { providers: { rerank: { retries: {} } } }],
+      ['providers.rerank.dtype', { providers: { rerank: { dtype: 42 } } }],
+      ['providers.rerank.input', { providers: { rerank: { input: {} } } }],
+      ['providers.rerank.batchSize', { providers: { rerank: { batchSize: 'batch' } } }],
+      ['providers.rerank.topM', { providers: { rerank: { topM: {} } } }],
+      ['providers.rerank.maxChars', { providers: { rerank: { maxChars: 'long' } } }],
+    ];
+    for (const [field, input] of malformed) {
+      const { errors } = validateConfig(input);
+      expect(errors.some((error) => error.startsWith(field))).toBe(true);
+    }
   });
 });
 

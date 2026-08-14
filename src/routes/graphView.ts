@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import pool from '../db.ts';
 import type { JsonValue } from '../db/rows.ts';
+import type { EdgePurpose } from '../edgePurpose.ts';
 
 const router = Router({ mergeParams: true });
 
@@ -29,7 +30,7 @@ interface GraphLinkProjection {
   id: number;
   source: number;
   target: number;
-  purpose: string;
+  purpose: EdgePurpose;
   type: 'dependency' | 'related';
   meta: JsonValue;
   version: number;

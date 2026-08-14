@@ -26,7 +26,8 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { resolveConnectionString, createPool } from '../src/db.ts';
+import { createPool } from '../src/db.ts';
+import { resolveConnectionString } from '../src/db/connectionString.ts';
 import { loadCorpus } from '../src/search/service.ts';
 import { createEmbeddingProvider } from '../src/search/providers/embedding.ts';
 import { createLexicalRetriever } from '../src/search/retrievers/lexical.ts';

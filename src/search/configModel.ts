@@ -171,46 +171,110 @@ export interface SearchConfigInput {
 
 // ───────────────────────────── narrowing machinery ──────────────────────────
 
-export function isPlainObject<T>(v: T): v is T & Record<string, unknown> {
+export function isPlainObject(v: unknown): v is Record<string, unknown> {
   return v != null && typeof v === 'object' && !Array.isArray(v);
 }
 
-// Vocabulary predicates — the single narrowing point for every literal knob.
-function isRetrieverName(v: string): v is RetrieverName {
-  return RETRIEVERS.some((known) => known === v);
-}
-function isPostprocessorName(v: string): v is PostprocessorName {
-  return POSTPROCESSORS.some((known) => known === v);
-}
-function isFusionMode(v: string): v is FusionMode {
-  return FUSION_MODES.some((known) => known === v);
-}
-function isProviderBackend(v: string): v is ProviderBackend {
-  return PROVIDER_BACKENDS.some((known) => known === v);
-}
-function isEdgeType(v: string): v is EdgeType {
-  return EDGE_TYPES.some((known) => known === v);
-}
-function isGraphExpandMode(v: string): v is GraphExpandMode {
-  return v === 'append' || v === 'fusion';
-}
-function isLexicalRanker(v: string): v is LexicalRanker {
-  return v === 'tiered' || v === 'bm25';
-}
-function isQueryRewriteBackend(v: string): v is QueryRewriteBackend {
-  return v === 'none' || v === 'llm' || v === 'fixture';
-}
-function isQueryRewriteProvider(v: string): v is QueryRewriteProvider {
-  return v === 'anthropic' || v === 'groq';
+function isUnknownArray(v: unknown): v is unknown[] {
+  return Array.isArray(v);
 }
 
-// Per-knob checks, in the original validation order. Each merges the raw
-// input over `base`, pushes the same error messages the JS emitted, and
-// returns the narrowed knob (falling back to base's value on invalid input —
-// the error-path config is never consumed).
+function objectInput(input: unknown): Record<string, unknown> {
+  return isPlainObject(input) ? input : {};
+}
+
+function hasOwn(input: Record<string, unknown>, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(input, key);
+}
+
+function fieldValue(input: Record<string, unknown>, key: string, fallback: unknown): unknown {
+  return hasOwn(input, key) ? input[key] : fallback;
+}
+
+function isString(v: unknown): v is string {
+  return typeof v === 'string';
+}
+
+function isFiniteNumber(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v);
+}
+
+function isPositiveInteger(v: unknown): v is number {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 1;
+}
+
+function isNumberArray(v: unknown): v is number[] {
+  return isUnknownArray(v) && v.every(isFiniteNumber);
+}
+
+function checkOptional<T>(
+  label: string,
+  value: unknown,
+  fallback: T | undefined,
+  predicate: (value: unknown) => value is T,
+  expected: string,
+  errors: string[],
+): T | undefined {
+  if (value === undefined) return undefined;
+  if (!predicate(value)) {
+    errors.push(`${label} must be ${expected}`);
+    return fallback;
+  }
+  return value;
+}
+
+function checkRequired<T>(
+  label: string,
+  value: unknown,
+  fallback: T,
+  predicate: (value: unknown) => value is T,
+  expected: string,
+  errors: string[],
+): T {
+  if (predicate(value)) return value;
+  errors.push(`${label} must be ${expected}`);
+  return fallback;
+}
+
+// Vocabulary predicates — the single narrowing point for every literal knob.
+function isRetrieverName(v: unknown): v is RetrieverName {
+  return isString(v) && RETRIEVERS.some((known) => known === v);
+}
+function isPostprocessorName(v: unknown): v is PostprocessorName {
+  return isString(v) && POSTPROCESSORS.some((known) => known === v);
+}
+function isFusionMode(v: unknown): v is FusionMode {
+  return isString(v) && FUSION_MODES.some((known) => known === v);
+}
+function isProviderBackend(v: unknown): v is ProviderBackend {
+  return isString(v) && PROVIDER_BACKENDS.some((known) => known === v);
+}
+function isEdgeType(v: unknown): v is EdgeType {
+  return isString(v) && EDGE_TYPES.some((known) => known === v);
+}
+function isGraphExpandMode(v: unknown): v is GraphExpandMode {
+  return v === 'append' || v === 'fusion';
+}
+function isLexicalRanker(v: unknown): v is LexicalRanker {
+  return v === 'tiered' || v === 'bm25';
+}
+function isQueryRewriteBackend(v: unknown): v is QueryRewriteBackend {
+  return v === 'none' || v === 'llm' || v === 'fixture';
+}
+function isQueryRewriteProvider(v: unknown): v is QueryRewriteProvider {
+  return v === 'anthropic' || v === 'groq';
+}
+function isRerankInput(v: unknown): v is RerankInput {
+  return v === 'head' || v === 'chunk' || v === 'chunkdesc' || v === 'auto';
+}
+
+// Per-knob checks, in the original validation order. Each narrows raw input
+// field-by-field, pushes the same error messages the JS emitted, and returns
+// an exact result (falling back to base's value on invalid input — the
+// error-path config is never consumed).
 export function checkRetrievers(input: unknown, base: SearchConfig, errors: string[]): RetrieverName[] {
   const merged = input ?? base.retrievers;
-  if (!Array.isArray(merged) || merged.length === 0) {
+  if (!isUnknownArray(merged) || merged.length === 0) {
     errors.push('retrievers must be a non-empty array');
     return base.retrievers;
   }
@@ -221,26 +285,37 @@ export function checkRetrievers(input: unknown, base: SearchConfig, errors: stri
 }
 
 export function checkFusion(input: unknown, base: SearchConfig, errors: string[]): FusionConfig {
-  const merged: FusionConfig & Record<string, unknown> = {
-    ...base.fusion,
-    ...(isPlainObject(input) ? input : {}),
-  };
-  if (!isFusionMode(merged.mode)) {
-    errors.push(`fusion.mode must be one of ${FUSION_MODES.join(', ')}`);
-  }
-  if (!Number.isInteger(merged.k) || merged.k < 1) {
-    errors.push('fusion.k must be a positive integer');
-  }
+  const inputObject = objectInput(input);
+  const mode = checkRequired(
+    'fusion.mode',
+    fieldValue(inputObject, 'mode', base.fusion.mode),
+    base.fusion.mode,
+    isFusionMode,
+    `one of ${FUSION_MODES.join(', ')}`,
+    errors,
+  );
+  const kValue = fieldValue(inputObject, 'k', base.fusion.k);
+  const k = isPositiveInteger(kValue)
+    ? kValue
+    : (errors.push('fusion.k must be a positive integer'), base.fusion.k);
+  const weights = checkOptional(
+    'fusion.weights',
+    fieldValue(inputObject, 'weights', base.fusion.weights),
+    base.fusion.weights,
+    isNumberArray,
+    'an array of numbers',
+    errors,
+  );
   return {
-    mode: isFusionMode(merged.mode) ? merged.mode : base.fusion.mode,
-    k: Number.isInteger(merged.k) && merged.k >= 1 ? merged.k : base.fusion.k,
-    ...(merged.weights ? { weights: merged.weights } : {}),
+    mode,
+    k,
+    ...(weights !== undefined ? { weights } : {}),
   };
 }
 
 export function checkPostprocessors(input: unknown, base: SearchConfig, errors: string[]): PostprocessorName[] {
   const merged = input ?? base.postprocessors;
-  if (!Array.isArray(merged)) {
+  if (!isUnknownArray(merged)) {
     errors.push('postprocessors must be an array');
     return base.postprocessors;
   }
@@ -252,115 +327,246 @@ export function checkPostprocessors(input: unknown, base: SearchConfig, errors: 
 
 export function checkTopK(input: unknown, base: SearchConfig, errors: string[]): number {
   const merged = input ?? base.topK;
-  if (typeof merged !== 'number' || !Number.isInteger(merged) || merged < 1) {
+  if (!isPositiveInteger(merged)) {
     errors.push('topK must be a positive integer');
   }
-  return typeof merged === 'number' && Number.isInteger(merged) && merged >= 1 ? merged : base.topK;
+  return isPositiveInteger(merged) ? merged : base.topK;
 }
 
 export function checkGraphExpand(input: unknown, base: SearchConfig, errors: string[]): GraphExpandConfig {
-  const merged: GraphExpandConfig & Record<string, unknown> = {
-    ...base.graphExpand,
-    ...(isPlainObject(input) ? input : {}),
-  };
+  const inputObject = objectInput(input);
+  const hopsValue = fieldValue(inputObject, 'hops', base.graphExpand.hops);
+  const maxAddedPerSeedValue = fieldValue(inputObject, 'maxAddedPerSeed', base.graphExpand.maxAddedPerSeed);
+  const maxAddedValue = fieldValue(inputObject, 'maxAdded', base.graphExpand.maxAdded);
+  const edgeTypesValue = fieldValue(inputObject, 'edgeTypes', base.graphExpand.edgeTypes);
+  const modeValue = fieldValue(inputObject, 'mode', base.graphExpand.mode);
   // graphExpand caps must be positive integers; edgeTypes (optional) a subset
   // of the real edge types so a typo'd type can't silently match nothing.
   for (const key of ['hops', 'maxAddedPerSeed', 'maxAdded'] as const) {
-    const v = merged[key];
-    if (!Number.isInteger(v) || v < 1) errors.push(`graphExpand.${key} must be a positive integer`);
+    const v = key === 'hops' ? hopsValue : key === 'maxAddedPerSeed' ? maxAddedPerSeedValue : maxAddedValue;
+    if (!isPositiveInteger(v)) errors.push(`graphExpand.${key} must be a positive integer`);
   }
-  if (merged.mode !== undefined && !isGraphExpandMode(merged.mode)) {
+  if (modeValue !== undefined && !isGraphExpandMode(modeValue)) {
     errors.push('graphExpand.mode must be one of append, fusion');
   }
-  if (merged.edgeTypes !== undefined) {
-    if (!Array.isArray(merged.edgeTypes)) {
+  if (edgeTypesValue !== undefined) {
+    if (!isUnknownArray(edgeTypesValue)) {
       errors.push('graphExpand.edgeTypes must be an array');
     } else {
-      for (const t of merged.edgeTypes) {
+      for (const t of edgeTypesValue) {
         if (!isEdgeType(t)) errors.push(`graphExpand.edgeTypes has unknown type "${t}" (known: ${EDGE_TYPES.join(', ')})`);
       }
     }
   }
   return {
-    hops: Number.isInteger(merged.hops) && merged.hops >= 1 ? merged.hops : base.graphExpand.hops,
+    hops: isPositiveInteger(hopsValue) ? hopsValue : base.graphExpand.hops,
     maxAddedPerSeed:
-      Number.isInteger(merged.maxAddedPerSeed) && merged.maxAddedPerSeed >= 1
-        ? merged.maxAddedPerSeed
+      isPositiveInteger(maxAddedPerSeedValue)
+        ? maxAddedPerSeedValue
         : base.graphExpand.maxAddedPerSeed,
-    maxAdded: Number.isInteger(merged.maxAdded) && merged.maxAdded >= 1 ? merged.maxAdded : base.graphExpand.maxAdded,
-    ...(merged.edgeTypes !== undefined && Array.isArray(merged.edgeTypes)
-      ? { edgeTypes: merged.edgeTypes.filter(isEdgeType) }
+    maxAdded: isPositiveInteger(maxAddedValue) ? maxAddedValue : base.graphExpand.maxAdded,
+    ...(edgeTypesValue !== undefined && isUnknownArray(edgeTypesValue)
+      ? { edgeTypes: edgeTypesValue.filter(isEdgeType) }
       : {}),
-    ...(merged.mode !== undefined
-      ? { mode: isGraphExpandMode(merged.mode) ? merged.mode : base.graphExpand.mode }
+    ...(modeValue !== undefined
+      ? { mode: isGraphExpandMode(modeValue) ? modeValue : base.graphExpand.mode }
       : {}),
   };
 }
 
 export function checkDense(input: unknown, base: SearchConfig, errors: string[]): DenseConfig {
-  const merged: DenseConfig & Record<string, unknown> = {
-    ...base.dense,
-    ...(isPlainObject(input) ? input : {}),
-  };
-  if (!Number.isInteger(merged.chunkTopK) || merged.chunkTopK < 1) {
+  const chunkTopK = fieldValue(objectInput(input), 'chunkTopK', base.dense.chunkTopK);
+  if (!isPositiveInteger(chunkTopK)) {
     errors.push('dense.chunkTopK must be a positive integer');
   }
   return {
-    chunkTopK: Number.isInteger(merged.chunkTopK) && merged.chunkTopK >= 1 ? merged.chunkTopK : base.dense.chunkTopK,
+    chunkTopK: isPositiveInteger(chunkTopK) ? chunkTopK : base.dense.chunkTopK,
   };
 }
 
 export function checkLexical(input: unknown, base: SearchConfig, errors: string[]): LexicalConfig {
-  const merged: LexicalConfig & Record<string, unknown> = {
-    ...base.lexical,
-    ...(isPlainObject(input) ? input : {}),
-  };
-  if (!isLexicalRanker(merged.ranker)) {
+  const ranker = fieldValue(objectInput(input), 'ranker', base.lexical.ranker);
+  if (!isLexicalRanker(ranker)) {
     errors.push('lexical.ranker must be one of tiered, bm25');
   }
-  return { ranker: isLexicalRanker(merged.ranker) ? merged.ranker : base.lexical.ranker };
+  return { ranker: isLexicalRanker(ranker) ? ranker : base.lexical.ranker };
 }
 
 export function checkQueryRewrite(input: unknown, base: SearchConfig, errors: string[]): QueryRewriteConfig {
-  const merged: QueryRewriteConfig & Record<string, unknown> = {
-    ...base.queryRewrite,
-    ...(isPlainObject(input) ? input : {}),
-  };
-  if (!isQueryRewriteBackend(merged.backend)) {
-    errors.push('queryRewrite.backend must be one of none, llm, fixture');
-  }
-  if (merged.provider !== undefined && !isQueryRewriteProvider(merged.provider)) {
-    errors.push('queryRewrite.provider must be one of anthropic, groq');
-  }
-  const provider = merged.provider !== undefined && isQueryRewriteProvider(merged.provider)
-    ? merged.provider
-    : (merged.provider !== undefined ? base.queryRewrite.provider : undefined);
+  const inputObject = objectInput(input);
+  const backend = checkRequired(
+    'queryRewrite.backend',
+    fieldValue(inputObject, 'backend', base.queryRewrite.backend),
+    base.queryRewrite.backend,
+    isQueryRewriteBackend,
+    'one of none, llm, fixture',
+    errors,
+  );
+  const provider = checkOptional(
+    'queryRewrite.provider',
+    fieldValue(inputObject, 'provider', base.queryRewrite.provider),
+    base.queryRewrite.provider,
+    isQueryRewriteProvider,
+    'one of anthropic, groq',
+    errors,
+  );
+  const model = checkOptional(
+    'queryRewrite.model',
+    fieldValue(inputObject, 'model', base.queryRewrite.model),
+    base.queryRewrite.model,
+    isString,
+    'a string',
+    errors,
+  );
+  const baseUrl = checkOptional(
+    'queryRewrite.baseUrl',
+    fieldValue(inputObject, 'baseUrl', base.queryRewrite.baseUrl),
+    base.queryRewrite.baseUrl,
+    isString,
+    'a string',
+    errors,
+  );
   return {
-    backend: isQueryRewriteBackend(merged.backend) ? merged.backend : base.queryRewrite.backend,
+    backend,
     ...(provider !== undefined ? { provider } : {}),
-    ...(merged.model ? { model: merged.model } : {}),
-    ...(merged.baseUrl ? { baseUrl: merged.baseUrl } : {}),
+    ...(model ? { model } : {}),
+    ...(baseUrl ? { baseUrl } : {}),
   };
 }
 
-// Provider blocks share one checked knob (backend); the rest of the merged
-// block rides along untouched. Invalid input falls back to the base backend
-// (error-path only — see the file header).
-export function mergeProviderConfig(
+// Provider blocks share the transport/auth fields, but each public checker
+// explicitly adds only the fields supported by that provider's contract.
+function checkProviderBackend(
   label: string,
-  input: unknown,
-  base: EmbeddingProviderConfig | RerankProviderConfig,
+  input: Record<string, unknown>,
+  base: ProviderBackendConfig,
   errors: string[],
-): EmbeddingProviderConfig | RerankProviderConfig {
-  const merged: (EmbeddingProviderConfig | RerankProviderConfig) & Record<string, unknown> = {
-    ...base,
-    ...(isPlainObject(input) ? input : {}),
-  };
-  if (merged.backend !== undefined && !isProviderBackend(merged.backend)) {
+): ProviderBackendConfig {
+  const backendValue = fieldValue(input, 'backend', base.backend);
+  if (backendValue !== undefined && !isProviderBackend(backendValue)) {
     errors.push(`providers.${label}.backend must be one of ${PROVIDER_BACKENDS.join(', ')}`);
   }
+  const backend = isProviderBackend(backendValue) ? backendValue : base.backend;
+  const url = checkOptional(`providers.${label}.url`, fieldValue(input, 'url', base.url), base.url, isString, 'a string', errors);
+  const model = checkOptional(`providers.${label}.model`, fieldValue(input, 'model', base.model), base.model, isString, 'a string', errors);
+  const token = checkOptional(`providers.${label}.token`, fieldValue(input, 'token', base.token), base.token, isString, 'a string', errors);
+  const modalKey = checkOptional(`providers.${label}.modalKey`, fieldValue(input, 'modalKey', base.modalKey), base.modalKey, isString, 'a string', errors);
+  const modalSecret = checkOptional(
+    `providers.${label}.modalSecret`,
+    fieldValue(input, 'modalSecret', base.modalSecret),
+    base.modalSecret,
+    isString,
+    'a string',
+    errors,
+  );
+  const timeoutMs = checkOptional(
+    `providers.${label}.timeoutMs`,
+    fieldValue(input, 'timeoutMs', base.timeoutMs),
+    base.timeoutMs,
+    isFiniteNumber,
+    'a number',
+    errors,
+  );
+  const retries = checkOptional(
+    `providers.${label}.retries`,
+    fieldValue(input, 'retries', base.retries),
+    base.retries,
+    isFiniteNumber,
+    'a number',
+    errors,
+  );
   return {
-    ...merged,
-    backend: isProviderBackend(merged.backend) ? merged.backend : base.backend,
+    backend,
+    ...(url !== undefined ? { url } : {}),
+    ...(model !== undefined ? { model } : {}),
+    ...(token !== undefined ? { token } : {}),
+    ...(modalKey !== undefined ? { modalKey } : {}),
+    ...(modalSecret !== undefined ? { modalSecret } : {}),
+    ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+    ...(retries !== undefined ? { retries } : {}),
+  };
+}
+
+export function checkEmbeddingProvider(
+  input: unknown,
+  base: EmbeddingProviderConfig,
+  errors: string[],
+): EmbeddingProviderConfig {
+  const inputObject = objectInput(input);
+  const common = checkProviderBackend('embedding', inputObject, base, errors);
+  const dim = checkOptional('providers.embedding.dim', fieldValue(inputObject, 'dim', base.dim), base.dim, isFiniteNumber, 'a number', errors);
+  const batchSize = checkOptional(
+    'providers.embedding.batchSize',
+    fieldValue(inputObject, 'batchSize', base.batchSize),
+    base.batchSize,
+    isFiniteNumber,
+    'a number',
+    errors,
+  );
+  const queryPrefix = checkOptional(
+    'providers.embedding.queryPrefix',
+    fieldValue(inputObject, 'queryPrefix', base.queryPrefix),
+    base.queryPrefix,
+    isString,
+    'a string',
+    errors,
+  );
+  const staticDir = checkOptional(
+    'providers.embedding.staticDir',
+    fieldValue(inputObject, 'staticDir', base.staticDir),
+    base.staticDir,
+    isString,
+    'a string',
+    errors,
+  );
+  return {
+    ...common,
+    ...(dim !== undefined ? { dim } : {}),
+    ...(batchSize !== undefined ? { batchSize } : {}),
+    ...(queryPrefix !== undefined ? { queryPrefix } : {}),
+    ...(staticDir !== undefined ? { staticDir } : {}),
+  };
+}
+
+export function checkRerankProvider(
+  input: unknown,
+  base: RerankProviderConfig,
+  errors: string[],
+): RerankProviderConfig {
+  const inputObject = objectInput(input);
+  const common = checkProviderBackend('rerank', inputObject, base, errors);
+  const dtype = checkOptional('providers.rerank.dtype', fieldValue(inputObject, 'dtype', base.dtype), base.dtype, isString, 'a string', errors);
+  const inputMode = checkOptional(
+    'providers.rerank.input',
+    fieldValue(inputObject, 'input', base.input),
+    base.input,
+    isRerankInput,
+    'one of head, chunk, chunkdesc, auto',
+    errors,
+  );
+  const batchSize = checkOptional(
+    'providers.rerank.batchSize',
+    fieldValue(inputObject, 'batchSize', base.batchSize),
+    base.batchSize,
+    isFiniteNumber,
+    'a number',
+    errors,
+  );
+  const topM = checkOptional('providers.rerank.topM', fieldValue(inputObject, 'topM', base.topM), base.topM, isFiniteNumber, 'a number', errors);
+  const maxChars = checkOptional(
+    'providers.rerank.maxChars',
+    fieldValue(inputObject, 'maxChars', base.maxChars),
+    base.maxChars,
+    isFiniteNumber,
+    'a number',
+    errors,
+  );
+  return {
+    ...common,
+    ...(dtype !== undefined ? { dtype } : {}),
+    ...(inputMode !== undefined ? { input: inputMode } : {}),
+    ...(batchSize !== undefined ? { batchSize } : {}),
+    ...(topM !== undefined ? { topM } : {}),
+    ...(maxChars !== undefined ? { maxChars } : {}),
   };
 }

@@ -77,6 +77,12 @@ describe('Task CRUD', () => {
       expect(res.status).toBe(400);
     });
 
+    it('should reject truthy non-string content', async () => {
+      const res = await request(app).post(tasksUrl()).send({ content: 42 });
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({ error: 'content is required' });
+    });
+
     it('should reject a task without title', async () => {
       const res = await request(app)
         .post(tasksUrl())
@@ -200,6 +206,34 @@ describe('Task CRUD', () => {
         .send({ content: md('Updated') });
       expect(res.status).toBe(200);
       expect(res.body.meta.title).toBe('Updated');
+    });
+
+    it('should reject truthy non-string content', async () => {
+      const create = await request(app).post(tasksUrl()).send({ content: md('Old') });
+      const res = await request(app)
+        .patch(`${tasksUrl()}/${create.body.id}`)
+        .send({ content: true });
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({ error: 'content is required' });
+    });
+
+    it('should treat truthy non-string base_content like an empty base', async () => {
+      const initial = md('Old', { body: 'old body' });
+      const numericBase = await request(app).post(tasksUrl()).send({ content: initial });
+      const emptyBase = await request(app).post(tasksUrl()).send({ content: initial });
+      const content = md('Updated', { body: 'new body' });
+
+      const numeric = await request(app)
+        .patch(`${tasksUrl()}/${numericBase.body.id}`)
+        .send({ content, base_version: numericBase.body.version, base_content: 42 });
+      const empty = await request(app)
+        .patch(`${tasksUrl()}/${emptyBase.body.id}`)
+        .send({ content, base_version: emptyBase.body.version, base_content: '' });
+
+      expect(numeric.status).toBe(200);
+      expect(empty.status).toBe(200);
+      expect(numeric.body.content).toBe(empty.body.content);
+      expect(numeric.body.meta).toEqual(empty.body.meta);
     });
 
     it('should update status', async () => {

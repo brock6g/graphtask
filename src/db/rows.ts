@@ -1,3 +1,6 @@
+import type { EdgePurpose } from '../edgePurpose.ts';
+import type { WriterType } from '../writerType.ts';
+
 // Shared PostgreSQL row contracts, mirroring db/schema.sql column-for-column.
 // Nullability here matches the schema exactly: a column without NOT NULL is
 // `| null`, timestamptz columns parse to `Date` (pg's default type parser),
@@ -43,7 +46,7 @@ export interface GraphRow {
   created_at: Date; // timestamptz NOT NULL
   updated_at: Date; // timestamptz NOT NULL
   version: number; // integer NOT NULL
-  last_modified_by: string | null; // varchar(16)
+  last_modified_by: WriterType | null; // CHECK (last_modified_by IN ('human','agent'))
   owner_user_id: string | null; // UUID
   anon_role: AnonRole; // CHECK (anon_role IN ('none','viewer','editor'))
 }
@@ -63,7 +66,7 @@ export interface TaskRow {
   created_at: Date | null; // timestamptz, no NOT NULL
   updated_at: Date | null;
   version: number; // integer NOT NULL
-  last_modified_by: string | null; // varchar(16)
+  last_modified_by: WriterType | null; // CHECK (last_modified_by IN ('human','agent'))
   last_modified_by_user: string | null; // UUID
   external_id: string | null;
   run_id: string | null;
@@ -81,11 +84,11 @@ export interface EdgeRow {
   meta: JsonValue; // JSONB
   created_at: Date | null; // timestamptz, no NOT NULL
   version: number; // integer NOT NULL
-  last_modified_by: string | null; // varchar(16)
+  last_modified_by: WriterType | null; // CHECK (last_modified_by IN ('human','agent'))
   last_modified_by_user: string | null; // UUID
   external_id: string | null;
   run_id: string | null;
-  purpose: string; // text NOT NULL DEFAULT 'related to'
+  purpose: EdgePurpose; // CHECK (purpose IN ('required for','supports','contradicts','related to'))
 }
 
 export interface AgentTokenRow {

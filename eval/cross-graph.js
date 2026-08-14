@@ -17,7 +17,8 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { resolveConnectionString, createPool } from '../src/db.ts';
+import { createPool } from '../src/db.ts';
+import { resolveConnectionString } from '../src/db/connectionString.ts';
 import { SearchService } from '../src/search/service.ts';
 import { configFromEnv } from '../src/search/config.ts';
 import { scoreQuery, meanScores, percentile } from './metrics.js';

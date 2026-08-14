@@ -21,8 +21,9 @@ import {
   checkQueryRewrite,
   checkRetrievers,
   checkTopK,
+  checkEmbeddingProvider,
+  checkRerankProvider,
   isPlainObject,
-  mergeProviderConfig,
 } from './configModel.ts';
 import type { SearchConfig, SearchConfigInput } from './configModel.ts';
 
@@ -123,8 +124,8 @@ export function validateConfig(
   const queryRewrite = checkQueryRewrite(input.queryRewrite, base, errors);
   const providersInput = isPlainObject(input.providers) ? input.providers : undefined;
   const providers = {
-    embedding: mergeProviderConfig('embedding', isPlainObject(providersInput) ? providersInput.embedding : undefined, base.providers.embedding, errors),
-    rerank: mergeProviderConfig('rerank', isPlainObject(providersInput) ? providersInput.rerank : undefined, base.providers.rerank, errors),
+    embedding: checkEmbeddingProvider(isPlainObject(providersInput) ? providersInput.embedding : undefined, base.providers.embedding, errors),
+    rerank: checkRerankProvider(isPlainObject(providersInput) ? providersInput.rerank : undefined, base.providers.rerank, errors),
   };
 
   return {

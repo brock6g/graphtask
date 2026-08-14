@@ -16,15 +16,15 @@
 //                         Otherwise last-write-wins.
 //         human-vs-human: writer wins (last-write-wins per field).
 
+import type { WriterType } from './writerType.ts';
+
 export type FlatFields = Record<string, unknown>;
 
 export interface MergeContext {
-  // The writer kinds the policy understands; anything else (or absent — the
-  // context object itself defaults to `{}`) falls through to last-write-wins.
-  // currentWriterType comes from the DB row's last_modified_by column
-  // (varchar(16)), so it is `string | null`, not the closed literal union.
-  writerType?: 'human' | 'agent' | null;
-  currentWriterType?: string | null;
+  // Absent writer kinds fall through to last-write-wins. Both values use the
+  // same domain contract as the database's last_modified_by columns.
+  writerType?: WriterType | null;
+  currentWriterType?: WriterType | null;
   writerOwnerId?: string | null;
   currentOwnerId?: string | null;
   graphOwnerId?: string | null;

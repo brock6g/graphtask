@@ -445,7 +445,7 @@ router.patch<{ gid: string; id: string }>('/:id', validateId, async (req, res) =
 
   const newSource = finalRow.source_id;
   const newTarget = finalRow.target_id;
-  const newPurpose = finalRow.purpose ?? DEFAULT_PURPOSE;
+  const newPurpose = finalRow.purpose;
   const newType = purposeToType(newPurpose);
   const newMeta = finalRow.meta;
 

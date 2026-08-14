@@ -5,8 +5,8 @@
 import pg from 'pg';
 import type { ServerResponse } from 'node:http';
 
+import { resolveConnectionString } from './db/connectionString.ts';
 import { errorMessage } from './errors.ts';
-import { resolveConnectionString } from './db.ts';
 
 const subscribers = new Map<string, Set<ServerResponse>>(); // graphId → Set<Response>
 let listenClient: pg.Client | null = null;

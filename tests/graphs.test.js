@@ -139,6 +139,24 @@ describe('Graph CRUD', () => {
       expect(res.body.description).toBe('hello');
     });
 
+    it('should fall back to the current row for a truthy primitive base_row', async () => {
+      const create = await request(app)
+        .post('/api/graphs')
+        .send({ name: 'old', description: 'keep me' });
+      const configured = await request(app)
+        .patch(`/api/graphs/${create.body.id}`)
+        .send({ settings: { font: 'garamond' } });
+      expect(configured.status).toBe(200);
+      const res = await request(app)
+        .patch(`/api/graphs/${create.body.id}`)
+        .send({ name: 'new', base_row: 42 });
+
+      expect(res.status).toBe(200);
+      expect(res.body.name).toBe('new');
+      expect(res.body.description).toBe('keep me');
+      expect(res.body.settings).toEqual({ font: 'garamond' });
+    });
+
     it('should clear description with explicit null', async () => {
       const create = await request(app)
         .post('/api/graphs')

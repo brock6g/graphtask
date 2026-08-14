@@ -22,9 +22,12 @@
 // on the far side is cut off from the work that feeds it. That is a real
 // plan-risk signal, which is what `seams` are for. Never auto-cut.
 
-export const ALL_PURPOSES = ['required for', 'supports', 'contradicts', 'related to'] as const;
+import { EDGE_PURPOSES } from './edgePurpose.ts';
+import type { EdgePurpose } from './edgePurpose.ts';
+
+export const ALL_PURPOSES = EDGE_PURPOSES;
 export const DEFAULT_PURPOSES = ['required for'] as const;
-export type PlanPurpose = (typeof ALL_PURPOSES)[number];
+export type PlanPurpose = EdgePurpose;
 
 // Either shape we get fed: PG rows ({source_id,target_id,purpose}) or
 // /graph-map rows ({source,target,purpose}).
@@ -33,7 +36,7 @@ export interface PlanEdgeInput {
   target?: number | string | null;
   source_id?: number | string | null;
   target_id?: number | string | null;
-  purpose: string;
+  purpose: EdgePurpose;
 }
 
 export interface PlanNodeInput {
@@ -46,11 +49,11 @@ export interface PlanNodeInput {
 export interface NormalizedEdge {
   source: number;
   target: number;
-  purpose: string;
+  purpose: EdgePurpose;
 }
 
 export interface PlanRegionOptions {
-  purposes?: readonly string[];
+  purposes?: readonly EdgePurpose[];
   minRegionSize?: number;
 }
 
@@ -74,7 +77,7 @@ export interface PlanRegion {
 export interface Seam {
   source_id: number;
   target_id: number;
-  purpose: string;
+  purpose: EdgePurpose;
   sideA: number;
   sideB: number;
   region: number | null;
@@ -85,14 +88,14 @@ export interface PlanRegionsResult {
   regions: PlanRegion[];
   seams: Seam[];
   singletons: RegionNodeSummary[];
-  params: { purposes: readonly string[]; minRegionSize: number };
+  params: { purposes: readonly EdgePurpose[]; minRegionSize: number };
 }
 
 // Normalize either shape into {source,target,purpose}. Self-loops are dropped —
 // they carry no connectivity and would break the bridge DFS's parent-edge test.
 function normalizeEdges(
   edges: readonly PlanEdgeInput[],
-  purposeSet: ReadonlySet<string>,
+  purposeSet: ReadonlySet<EdgePurpose>,
 ): NormalizedEdge[] {
   const out: NormalizedEdge[] = [];
   for (const e of edges) {
