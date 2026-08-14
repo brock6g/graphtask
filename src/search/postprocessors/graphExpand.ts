@@ -39,12 +39,17 @@
 import type { Pool } from 'pg';
 
 import { makeCandidate } from '../types.ts';
-import type { Candidate, Postprocessor, SearchContext, SearchEdge } from '../types.ts';
+import type {
+  Candidate,
+  Postprocessor,
+  SearchContext,
+  SearchEdge,
+} from '../types.ts';
 import type { EdgeType } from '../../edgePurpose.ts';
 
-const DEFAULT_HOPS = 1;            // 1-hop neighbours by default; the cheap, high-precision layer
-const DEFAULT_MAX_PER_SEED = 5;    // cap each seed's fan-out so a hub node can't flood the list
-const DEFAULT_MAX_ADDED = 50;      // overall cap on appended nodes
+const DEFAULT_HOPS = 1; // 1-hop neighbours by default; the cheap, high-precision layer
+const DEFAULT_MAX_PER_SEED = 5; // cap each seed's fan-out so a hub node can't flood the list
+const DEFAULT_MAX_ADDED = 50; // overall cap on appended nodes
 
 export interface GraphExpanderOpts {
   /** pg pool for the route path (edges via SQL) */
@@ -95,11 +100,17 @@ export function createGraphExpander({
   // edges only ever connect same-graph nodes, so traversal can't hop between
   // graphs), the in-memory leg because the caller only ever hands us the
   // relevant edges. Returns null when no edge source exists (→ no-op).
-  async function resolveEdges(ctx: SearchContext): Promise<SearchEdge[] | null> {
+  async function resolveEdges(
+    ctx: SearchContext,
+  ): Promise<SearchEdge[] | null> {
     if (Array.isArray(ctx.edges)) return ctx.edges;
     const scope = ctx.gids && ctx.gids.length ? ctx.gids : ctx.gid;
     if (pool && scope) {
-      const { rows } = await pool.query<{ source_id: number; target_id: number; type: EdgeType }>(
+      const { rows } = await pool.query<{
+        source_id: number;
+        target_id: number;
+        type: EdgeType;
+      }>(
         'SELECT source_id, target_id, type FROM edges WHERE graph_id = ANY($1)',
         [Array.isArray(scope) ? scope : [scope]],
       );
@@ -110,9 +121,15 @@ export function createGraphExpander({
 
   return {
     name: 'graphExpand',
-    async postprocess(query: string, candidates: Candidate[], ctx: SearchContext = {}): Promise<Candidate[]> {
-      if (!Array.isArray(candidates) || candidates.length === 0) return candidates;
-      if (!(hops >= 1) || !(maxAdded >= 1) || !(maxAddedPerSeed >= 1)) return candidates;
+    async postprocess(
+      query: string,
+      candidates: Candidate[],
+      ctx: SearchContext = {},
+    ): Promise<Candidate[]> {
+      if (!Array.isArray(candidates) || candidates.length === 0)
+        return candidates;
+      if (!(hops >= 1) || !(maxAdded >= 1) || !(maxAddedPerSeed >= 1))
+        return candidates;
 
       const edges = await resolveEdges(ctx);
       if (!Array.isArray(edges) || edges.length === 0) return candidates;
@@ -130,7 +147,8 @@ export function createGraphExpander({
         const sv = e.source ?? e.source_id;
         const tv = e.target ?? e.target_id;
         if (sv == null || tv == null) continue;
-        if (edgeTypes && e.type != null && !edgeTypes.includes(e.type)) continue;
+        if (edgeTypes && e.type != null && !edgeTypes.includes(e.type))
+          continue;
         const s = String(sv);
         const t = String(tv);
         orig.set(s, sv);
@@ -152,8 +170,12 @@ export function createGraphExpander({
         if (added.length >= maxAdded) break;
         let perSeed = 0;
         const visited = new Set([seed]); // traversal-visited (≠ output-added): we
-        let frontier = [seed];           // walk THROUGH present nodes for multi-hop
-        for (let hop = 1; hop <= hops && perSeed < maxAddedPerSeed && added.length < maxAdded; hop++) {
+        let frontier = [seed]; // walk THROUGH present nodes for multi-hop
+        for (
+          let hop = 1;
+          hop <= hops && perSeed < maxAddedPerSeed && added.length < maxAdded;
+          hop++
+        ) {
           const next: string[] = [];
           for (const node of frontier) {
             for (const nb of adj.get(node) || []) {
@@ -162,7 +184,11 @@ export function createGraphExpander({
               next.push(nb);
               if (present.has(nb) || addedSet.has(nb)) continue; // dedup output only
               addedSet.add(nb);
-              added.push({ id: orig.get(nb) ?? nb, hop, via: orig.get(seed) ?? seed });
+              added.push({
+                id: orig.get(nb) ?? nb,
+                hop,
+                via: orig.get(seed) ?? seed,
+              });
               perSeed++;
               if (perSeed >= maxAddedPerSeed || added.length >= maxAdded) break;
             }
@@ -187,7 +213,11 @@ export function createGraphExpander({
             const r = seedRank.get(s);
             if (r !== undefined) mass += 1 / (K + r + 1);
           }
-          if (mass === 0) mass = 1 / ((K + (seedRank.get(String(a.via)) ?? seedIds.length) + 1) * a.hop);
+          if (mass === 0)
+            mass =
+              1 /
+              ((K + (seedRank.get(String(a.via)) ?? seedIds.length) + 1) *
+                a.hop);
           return mass;
         };
         const expLeg = added
@@ -199,16 +229,28 @@ export function createGraphExpander({
         // Ties break to the fused side so an equal-rank neighbour never
         // displaces a real hit.
         return [
-          ...candidates.map((c, i) => ({ cand: c, score: 1 / (K + i + 1), fused: true })),
+          ...candidates.map((c, i) => ({
+            cand: c,
+            score: 1 / (K + i + 1),
+            fused: true,
+          })),
           ...expLeg.map((e, j) => ({
             cand: makeCandidate(e.a.id, 0, 'graph', {
-              meta: { expandHop: e.a.hop, via: e.a.via, expansionMass: e.mass, mode: 'fusion' },
+              meta: {
+                expandHop: e.a.hop,
+                via: e.a.via,
+                expansionMass: e.mass,
+                mode: 'fusion',
+              },
             }),
             score: 1 / (K + j + 1),
             fused: false,
           })),
         ]
-          .sort((x, y) => y.score - x.score || (x.fused === y.fused ? 0 : x.fused ? -1 : 1))
+          .sort(
+            (x, y) =>
+              y.score - x.score || (x.fused === y.fused ? 0 : x.fused ? -1 : 1),
+          )
           .map((m) => ({ ...m.cand, score: m.score }));
       }
 

@@ -35,7 +35,8 @@ router.get<{ gid: string }>('/', async (req, res) => {
     `SELECT *, ${DUE_EXPR} AS due FROM graph_refreshes WHERE graph_id = $1`,
     [gid],
   );
-  if (r.rows.length === 0) return res.status(404).json({ error: 'no refresh schedule' });
+  if (r.rows.length === 0)
+    return res.status(404).json({ error: 'no refresh schedule' });
   res.json(r.rows[0]);
 });
 
@@ -44,12 +45,19 @@ router.put<{ gid: string }>('/', async (req, res) => {
   const b = requestBody(req);
   const interval = Number(b.interval_days);
   if (!Number.isInteger(interval) || interval < 1 || interval > 365) {
-    return res.status(400).json({ error: 'interval_days must be an integer between 1 and 365' });
+    return res
+      .status(400)
+      .json({ error: 'interval_days must be an integer between 1 and 365' });
   }
   const purpose = typeof b.purpose === 'string' ? b.purpose.trim() : '';
-  if (!purpose) return res.status(400).json({ error: 'purpose is required — what should the refresh run check?' });
+  if (!purpose)
+    return res.status(400).json({
+      error: 'purpose is required — what should the refresh run check?',
+    });
   if (purpose.length > MAX_PURPOSE) {
-    return res.status(400).json({ error: `purpose must be ${MAX_PURPOSE} characters or fewer` });
+    return res
+      .status(400)
+      .json({ error: `purpose must be ${MAX_PURPOSE} characters or fewer` });
   }
   const enabled = b.enabled === undefined ? true : b.enabled === true;
   try {
@@ -66,7 +74,8 @@ router.put<{ gid: string }>('/', async (req, res) => {
     );
     res.json(r.rows[0]);
   } catch (e) {
-    if (isErrorWithCode(e) && e.code === '23503') return res.status(404).json({ error: 'graph not found' });
+    if (isErrorWithCode(e) && e.code === '23503')
+      return res.status(404).json({ error: 'graph not found' });
     throw e;
   }
 });
@@ -77,7 +86,8 @@ router.delete<{ gid: string }>('/', async (req, res) => {
     'DELETE FROM graph_refreshes WHERE graph_id = $1 RETURNING graph_id',
     [gid],
   );
-  if (r.rows.length === 0) return res.status(404).json({ error: 'no refresh schedule' });
+  if (r.rows.length === 0)
+    return res.status(404).json({ error: 'no refresh schedule' });
   res.json({ deleted: true });
 });
 
@@ -87,8 +97,12 @@ router.delete<{ gid: string }>('/', async (req, res) => {
 router.post<{ gid: string }>('/complete', async (req, res) => {
   const { gid } = req.params;
   const b = requestBody(req);
-  const summary = typeof b.summary === 'string' ? b.summary.trim().slice(0, MAX_SUMMARY) : null;
-  const runId = typeof b.run_id === 'string' ? b.run_id.trim().slice(0, MAX_RUN_ID) : null;
+  const summary =
+    typeof b.summary === 'string'
+      ? b.summary.trim().slice(0, MAX_SUMMARY)
+      : null;
+  const runId =
+    typeof b.run_id === 'string' ? b.run_id.trim().slice(0, MAX_RUN_ID) : null;
   const r = await pool.query<RefreshDueRow>(
     `UPDATE graph_refreshes
         SET last_run_at = NOW(),
@@ -100,7 +114,8 @@ router.post<{ gid: string }>('/complete', async (req, res) => {
       RETURNING *, ${DUE_EXPR} AS due`,
     [gid, summary || null, runId || null],
   );
-  if (r.rows.length === 0) return res.status(404).json({ error: 'no refresh schedule' });
+  if (r.rows.length === 0)
+    return res.status(404).json({ error: 'no refresh schedule' });
   res.json(r.rows[0]);
 });
 
@@ -111,9 +126,10 @@ router.post<{ gid: string }>('/complete', async (req, res) => {
 router.post<{ gid: string }>('/dismiss', async (req, res) => {
   const { gid } = req.params;
   const b = requestBody(req);
-  const note = typeof b.note === 'string' && b.note.trim()
-    ? b.note.trim().slice(0, MAX_SUMMARY)
-    : '(dismissed — no refresh ran this cycle)';
+  const note =
+    typeof b.note === 'string' && b.note.trim()
+      ? b.note.trim().slice(0, MAX_SUMMARY)
+      : '(dismissed — no refresh ran this cycle)';
   const r = await pool.query<RefreshDueRow>(
     `UPDATE graph_refreshes
         SET last_run_at = NOW(),
@@ -125,7 +141,8 @@ router.post<{ gid: string }>('/dismiss', async (req, res) => {
       RETURNING *, ${DUE_EXPR} AS due`,
     [gid, note],
   );
-  if (r.rows.length === 0) return res.status(404).json({ error: 'no refresh schedule' });
+  if (r.rows.length === 0)
+    return res.status(404).json({ error: 'no refresh schedule' });
   res.json(r.rows[0]);
 });
 

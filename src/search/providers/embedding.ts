@@ -40,7 +40,10 @@ export interface EmbeddingProviderDeps {
 // which auth header authHeaders() emits, driven by the configured credential.
 const HTTP_BACKENDS = new Set(['http', 'local', 'modal', 'api']);
 
-export function createEmbeddingProvider(cfg: EmbeddingProviderConfig = {}, deps: EmbeddingProviderDeps = {}): EmbeddingProvider | null {
+export function createEmbeddingProvider(
+  cfg: EmbeddingProviderConfig = {},
+  deps: EmbeddingProviderDeps = {},
+): EmbeddingProvider | null {
   const backend = cfg.backend || 'none';
   if (backend === 'none') return null;
   if (HTTP_BACKENDS.has(backend)) return createHttpEmbeddingProvider(cfg, deps);
@@ -65,7 +68,10 @@ export function createEmbeddingProvider(cfg: EmbeddingProviderConfig = {}, deps:
 const DEFAULT_ONNX_MODEL = 'Xenova/bge-small-en-v1.5';
 
 interface FeatureExtractor {
-  (texts: string[], opts: { pooling: string; normalize: boolean }): Promise<{ tolist(): unknown[][] }>;
+  (
+    texts: string[],
+    opts: { pooling: string; normalize: boolean },
+  ): Promise<{ tolist(): unknown[][] }>;
 }
 
 interface TransformersLib {
@@ -78,7 +84,10 @@ function isTransformersLib(v: unknown): v is TransformersLib {
   return typeof v.pipeline === 'function';
 }
 
-function createLocalOnnxProvider(cfg: EmbeddingProviderConfig, { transformers }: EmbeddingProviderDeps = {}): EmbeddingProvider {
+function createLocalOnnxProvider(
+  cfg: EmbeddingProviderConfig,
+  { transformers }: EmbeddingProviderDeps = {},
+): EmbeddingProvider {
   const model = cfg.model || DEFAULT_ONNX_MODEL;
   const batchSize = cfg.batchSize ?? DEFAULT_BATCH;
   let resolvedDim: number | null = cfg.dim ?? null;
@@ -92,7 +101,7 @@ function createLocalOnnxProvider(cfg: EmbeddingProviderConfig, { transformers }:
           try {
             const mod: unknown = await import('@huggingface/transformers');
             lib = isTransformersLib(mod) ? mod : undefined;
-          } catch (err) {
+          } catch {
             throw new Error(
               "embedding backend 'local-onnx' needs the optional '@huggingface/transformers' package — run: npm install @huggingface/transformers",
             );
@@ -111,18 +120,25 @@ function createLocalOnnxProvider(cfg: EmbeddingProviderConfig, { transformers }:
 
   return {
     modelId: model,
-    get dim() { return resolvedDim; },
+    get dim() {
+      return resolvedDim;
+    },
     async embed(texts) {
-      if (!Array.isArray(texts)) throw new Error('embed(texts) expects an array of strings');
+      if (!Array.isArray(texts))
+        throw new Error('embed(texts) expects an array of strings');
       if (texts.length === 0) return [];
       const extractor = await getExtractor();
       const out: number[][] = [];
       for (let i = 0; i < texts.length; i += batchSize) {
         const batch = texts.slice(i, i + batchSize);
-        const tensor = await extractor(batch, { pooling: 'mean', normalize: true });
+        const tensor = await extractor(batch, {
+          pooling: 'mean',
+          normalize: true,
+        });
         const rows = tensor.tolist(); // [batch][dim], already L2-normalized
         for (const v of rows) {
-          if (!Array.isArray(v)) throw new Error('embedding response rows must be arrays');
+          if (!Array.isArray(v))
+            throw new Error('embedding response rows must be arrays');
           out.push(v.map(Number));
         }
       }
@@ -132,9 +148,13 @@ function createLocalOnnxProvider(cfg: EmbeddingProviderConfig, { transformers }:
   };
 }
 
-function createHttpEmbeddingProvider(cfg: EmbeddingProviderConfig, { fetchImpl }: EmbeddingProviderDeps = {}): EmbeddingProvider {
+function createHttpEmbeddingProvider(
+  cfg: EmbeddingProviderConfig,
+  { fetchImpl }: EmbeddingProviderDeps = {},
+): EmbeddingProvider {
   const fetchFn = fetchImpl || globalThis.fetch;
-  if (!cfg.url) throw new Error('http embedding provider requires a url (EMBEDDING_URL)');
+  if (!cfg.url)
+    throw new Error('http embedding provider requires a url (EMBEDDING_URL)');
   const url = cfg.url;
   const modelId = cfg.model || '';
   const headers = authHeaders(cfg);
@@ -149,25 +169,42 @@ function createHttpEmbeddingProvider(cfg: EmbeddingProviderConfig, { fetchImpl }
 
   return {
     modelId,
-    get dim() { return resolvedDim; },
+    get dim() {
+      return resolvedDim;
+    },
     async embed(texts) {
-      if (!Array.isArray(texts)) throw new Error('embed(texts) expects an array of strings');
+      if (!Array.isArray(texts))
+        throw new Error('embed(texts) expects an array of strings');
       if (texts.length === 0) return [];
       const out: number[][] = [];
       for (let i = 0; i < texts.length; i += batchSize) {
         const batch = texts.slice(i, i + batchSize);
-        const data = await postJson(fetchFn, url, { texts: batch, model: modelId }, headers, opts);
+        const data = await postJson(
+          fetchFn,
+          url,
+          { texts: batch, model: modelId },
+          headers,
+          opts,
+        );
         const payload = isRecord(data) ? data : {};
         const embeddings = payload.embeddings;
-        if (!Array.isArray(embeddings)) throw new Error('embedding response missing "embeddings" array');
+        if (!Array.isArray(embeddings))
+          throw new Error('embedding response missing "embeddings" array');
         if (embeddings.length !== batch.length) {
-          throw new Error(`embedding count mismatch: sent ${batch.length}, got ${embeddings.length}`);
+          throw new Error(
+            `embedding count mismatch: sent ${batch.length}, got ${embeddings.length}`,
+          );
         }
-        if (resolvedDim == null && typeof payload.dim === 'number' && Number.isInteger(payload.dim)) {
+        if (
+          resolvedDim == null &&
+          typeof payload.dim === 'number' &&
+          Number.isInteger(payload.dim)
+        ) {
           resolvedDim = payload.dim;
         }
         for (const vec of embeddings) {
-          if (!Array.isArray(vec)) throw new Error('embedding response vectors must be arrays');
+          if (!Array.isArray(vec))
+            throw new Error('embedding response vectors must be arrays');
           out.push(l2normalize(vec.map(Number)));
         }
       }

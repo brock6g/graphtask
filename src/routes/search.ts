@@ -32,7 +32,8 @@ const router = Router({ mergeParams: true });
 // load that the boot warmup below already paid for this one.
 let defaultService: SearchService | null = null;
 export function getDefaultService(): SearchService {
-  if (!defaultService) defaultService = new SearchService({ config: configFromEnv(), pool });
+  if (!defaultService)
+    defaultService = new SearchService({ config: configFromEnv(), pool });
   return defaultService;
 }
 
@@ -43,7 +44,9 @@ export function getDefaultService(): SearchService {
 // configured); with no model backends configured it's a no-op-cheap lexical run.
 export function warmupDefaultService(): Promise<SearchResult> {
   return getDefaultService().search('warmup', {
-    corpus: [{ id: 'warmup', title: 'warmup', description: '', body: 'warmup' }],
+    corpus: [
+      { id: 'warmup', title: 'warmup', description: '', body: 'warmup' },
+    ],
   });
 }
 
@@ -88,21 +91,32 @@ function identityValue(cfg: unknown, key: string): unknown {
 // a partial config inherits the deployment's provider block, that inherited
 // backend is exactly what must resolve to the pooled instance rather than a
 // fresh load.
-export function pooledAdHocDeps(config: SearchConfig, def: SearchService = getDefaultService()): SearchDeps {
+export function pooledAdHocDeps(
+  config: SearchConfig,
+  def: SearchService = getDefaultService(),
+): SearchDeps {
   const deps: SearchDeps = {};
   for (const kind of ['embedding', 'rerank'] as const) {
     const requested = config?.providers?.[kind];
-    const backend = requested && isPooledBackend(requested.backend) ? requested.backend : null;
+    const backend =
+      requested && isPooledBackend(requested.backend)
+        ? requested.backend
+        : null;
     const identityKeys = backend ? POOLED_BACKENDS[backend] : null;
     if (!identityKeys) continue;
     const deployed = def.config.providers[kind];
-    const samePooledModel = deployed.backend === requested.backend
-      && identityKeys.every((k) => (identityValue(requested, k) ?? null) === (identityValue(deployed, k) ?? null));
+    const samePooledModel =
+      deployed.backend === requested.backend &&
+      identityKeys.every(
+        (k) =>
+          (identityValue(requested, k) ?? null) ===
+          (identityValue(deployed, k) ?? null),
+      );
     if (!samePooledModel) {
       throw new AdHocPoolError(
-        `providers.${kind}: ad-hoc ${requested.backend} configs can only reuse the deployed model `
-        + '(one pooled in-process copy; loading another risks OOM) — '
-        + 'omit the override or use an http backend',
+        `providers.${kind}: ad-hoc ${requested.backend} configs can only reuse the deployed model ` +
+          '(one pooled in-process copy; loading another risks OOM) — ' +
+          'omit the override or use an http backend',
       );
     }
     if (kind === 'embedding') deps.embeddingProvider = def.providers.embedding;
@@ -133,11 +147,18 @@ export class AdHocPoolError extends Error {
 // second copy of the weights. `config` is unchecked (body-sourced): undefined/
 // null/falsy means the default service; anything else is validated by
 // assertConfig (non-objects 400 with 'config must be an object').
-export function serviceForRequest(config: unknown, pool: Pool): SearchService {
+export function serviceForRequest(
+  config: unknown,
+  dbPool: Pool,
+): SearchService {
   const def = getDefaultService();
   if (!config) return def;
   const merged = assertConfig(config, def.config);
-  return new SearchService({ config: merged, pool, deps: pooledAdHocDeps(merged, def) });
+  return new SearchService({
+    config: merged,
+    pool: dbPool,
+    deps: pooledAdHocDeps(merged, def),
+  });
 }
 
 router.post<{ gid: string }>('/', async (req, res, next) => {
@@ -152,13 +173,19 @@ router.post<{ gid: string }>('/', async (req, res, next) => {
   // filter is a 400 before we spend a search. Absent filter → match-all, and
   // the response below is byte-identical to the pre-B1 contract.
   const compiled = compileFilter(filter);
-  if ('error' in compiled) return res.status(400).json({ error: `invalid filter: ${compiled.error}` });
+  if ('error' in compiled)
+    return res.status(400).json({ error: `invalid filter: ${compiled.error}` });
 
   let service: SearchService;
   try {
     service = serviceForRequest(config, pool);
   } catch (err) {
-    if (err instanceof Error && 'status' in err && err.status === 400 && 'errors' in err) {
+    if (
+      err instanceof Error &&
+      'status' in err &&
+      err.status === 400 &&
+      'errors' in err
+    ) {
       return res.status(400).json({ error: err.message, errors: err.errors });
     }
     return next(err);
@@ -170,16 +197,21 @@ router.post<{ gid: string }>('/', async (req, res, next) => {
       // Post-filter on CURRENT node meta (one query — the index copy can lag a
       // recent write; the filter must reflect live values). Ranking is left
       // exactly as the retriever produced it; we only drop non-matching hits.
-      const ids = candidates.map((c) => Number(c.taskId)).filter(Number.isFinite);
+      const ids = candidates
+        .map((c) => Number(c.taskId))
+        .filter(Number.isFinite);
       const metaById = new Map<number, Record<string, unknown>>();
       if (ids.length) {
         const { rows } = await pool.query<{ id: number; meta: JsonValue }>(
           'SELECT id, meta FROM tasks WHERE graph_id = $1 AND id = ANY($2)',
           [gid, ids],
         );
-        for (const r of rows) metaById.set(Number(r.id), isRecord(r.meta) ? r.meta : {});
+        for (const r of rows)
+          metaById.set(Number(r.id), isRecord(r.meta) ? r.meta : {});
       }
-      candidates = candidates.filter((c) => compiled.match(metaById.get(Number(c.taskId)) || {}));
+      candidates = candidates.filter((c) =>
+        compiled.match(metaById.get(Number(c.taskId)) || {}),
+      );
     }
     res.json({ query, results: candidates, timings });
   } catch (err) {

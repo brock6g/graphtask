@@ -184,8 +184,33 @@ TEI/Modal endpoint) are the other options; see `.env.example`.
 
 The server is strict TypeScript executed directly by Node — no build step, no
 loader. `npm run typecheck` checks the whole `src/` tree under full
-strictness, and `npm run check` runs typecheck + the full Vitest suite + the
-offline eval in one command.
+strictness, and `npm run check` runs typecheck + lint + format check +
+quality gate + the full Vitest suite + the offline eval in one command.
+
+**Guardrails**
+
+Four fast gates keep the tree honest, enforced by a pre-commit hook
+(`git config core.hooksPath .githooks`) and by CI:
+
+- `npm run lint` — oxlint (`src/`, ~130 rules). Bans `any`,
+  `@ts-ignore`/`@ts-nocheck`/`@ts-expect-error`, non-null assertions,
+  unnecessary casts, `delete obj[key]`, shadowing, thrown non-Errors.
+  `npm run lint:fix` autofixes the mechanical ones.
+- `npm run format:check` — oxfmt (`src/`, `scripts/`; single quotes,
+  semicolons, 80 columns). `npm run format` rewrites.
+- `npm run quality-gate` — AST-level thermo-nuclear bans (explicit `any`,
+  `!`, casts other than `as const`, `TODO(strict)`), a 1,000-line file cap,
+  zero `.js` under `src/`, and exactly one allowed relative `.js` import
+  (`public/search-lexical.js`, the shared browser module).
+- `npm run typecheck` — `tsc --noEmit`, full strict.
+
+Type discipline: `unknown` at every ingress (bodies, queries, env, YAML,
+JSONB, caught errors) narrowed once at the boundary; every consumed Postgres
+query typed with `query<Row>()`; row contracts in `src/db/rows.ts` mirror
+the schema's CHECK constraints. Erasable syntax only (Node strips types, it
+does not transform): no enums, namespaces, parameter properties, decorators,
+or path aliases; `.ts` imports carry explicit `.ts` extensions. See
+`.bb/AGENTS.md` for the full agent-facing rules.
 
 `npm test` (re)creates a `graphtask_test` database on your local Postgres at
 the start of each run (dropping any prior one). No extensions to install by

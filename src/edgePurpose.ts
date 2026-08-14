@@ -15,7 +15,12 @@ export type EdgeType = (typeof EDGE_TYPES)[number];
 export const VALID_TYPES: readonly EdgeType[] = EDGE_TYPES;
 
 // The four canonical purposes (directed source → target). Locked vocabulary.
-export const EDGE_PURPOSES = ['required for', 'supports', 'contradicts', 'related to'] as const;
+export const EDGE_PURPOSES = [
+  'required for',
+  'supports',
+  'contradicts',
+  'related to',
+] as const;
 export type EdgePurpose = (typeof EDGE_PURPOSES)[number];
 export const DEFAULT_PURPOSE: EdgePurpose = 'related to';
 
@@ -38,7 +43,9 @@ export interface EdgeKindError {
 // Resolve the canonical purpose + derived type from a write body. `purpose` is
 // REQUIRED on every write (create / bulk / batch / patch); a legacy `type` is
 // no longer accepted as input. Returns { purpose, type } or { error }.
-export function resolveEdgeKind(body: { purpose?: unknown } = {}): EdgeKindResult | EdgeKindError {
+export function resolveEdgeKind(
+  body: { purpose?: unknown } = {},
+): EdgeKindResult | EdgeKindError {
   const purpose = body.purpose;
   if (purpose === undefined || purpose === null) {
     return {

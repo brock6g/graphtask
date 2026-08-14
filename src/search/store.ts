@@ -15,7 +15,7 @@
 // Postgres) `chunkStoreAvailable` is false and callers fall back to the
 // in-memory dense leg — search still answers (#173 §11).
 
-import type { Pool, PoolClient } from 'pg';
+import type { Pool } from 'pg';
 
 import { errorMessage } from '../errors.ts';
 import type { EmbeddingProvider } from './types.ts';
@@ -30,7 +30,9 @@ export function vectorLiteral(vec: number[]): string {
 /** Is the pgvector-backed store present? (The schema.sql migration is guarded
  *  on the extension, so on a Postgres without pgvector the table won't exist.) */
 export async function chunkStoreAvailable(pool: Pool): Promise<boolean> {
-  const { rows } = await pool.query<{ t: string | null }>("SELECT to_regclass('task_chunks') AS t");
+  const { rows } = await pool.query<{ t: string | null }>(
+    "SELECT to_regclass('task_chunks') AS t",
+  );
   return rows[0].t != null;
 }
 
@@ -46,10 +48,15 @@ export async function chunkStoreAvailable(pool: Pool): Promise<boolean> {
  * @param provider an EmbeddingProvider whose dim is already resolved
  *   (callers probe-embed first; see indexer.start)
  */
-export async function ensureStoreVersion(pool: Pool, provider: EmbeddingProvider): Promise<{ resized: boolean; purged: boolean }> {
+export async function ensureStoreVersion(
+  pool: Pool,
+  provider: EmbeddingProvider,
+): Promise<{ resized: boolean; purged: boolean }> {
   const dim = provider.dim;
   if (typeof dim !== 'number' || !Number.isInteger(dim) || dim < 1) {
-    throw new Error(`ensureStoreVersion needs a resolved provider dim (got ${dim})`);
+    throw new Error(
+      `ensureStoreVersion needs a resolved provider dim (got ${dim})`,
+    );
   }
 
   // For pgvector types atttypmod IS the dimension (no header offset).
@@ -67,7 +74,9 @@ export async function ensureStoreVersion(pool: Pool, provider: EmbeddingProvider
       // re-type, rebuild the HNSW index (same params as db/schema.sql).
       await client.query('DELETE FROM task_chunks');
       await client.query('DROP INDEX IF EXISTS task_chunks_embedding_idx');
-      await client.query(`ALTER TABLE task_chunks ALTER COLUMN embedding TYPE halfvec(${dim})`);
+      await client.query(
+        `ALTER TABLE task_chunks ALTER COLUMN embedding TYPE halfvec(${dim})`,
+      );
       await client.query(
         `CREATE INDEX task_chunks_embedding_idx ON task_chunks
           USING hnsw (embedding halfvec_cosine_ops) WITH (m = 16, ef_construction = 64)`,
@@ -84,9 +93,10 @@ export async function ensureStoreVersion(pool: Pool, provider: EmbeddingProvider
 
   // Same dim, different model (e.g. two 384-wide models): the widths agree but
   // the spaces don't — purge the other model's rows so ANN never mixes them.
-  const purged = await pool.query('DELETE FROM task_chunks WHERE embedding_model <> $1', [
-    provider.modelId,
-  ]);
+  const purged = await pool.query(
+    'DELETE FROM task_chunks WHERE embedding_model <> $1',
+    [provider.modelId],
+  );
   return { resized: false, purged: (purged.rowCount ?? 0) > 0 };
 }
 
@@ -102,18 +112,26 @@ type PrepareResult =
  * that makes redundant wakeups cheap lives here so both the single and batched
  * write paths share it.
  */
-async function prepareTask(pool: Pool, provider: EmbeddingProvider, taskId: number): Promise<PrepareResult> {
-  const taskRes = await pool.query<{ id: number; graph_id: string; content: string }>(
-    'SELECT id, graph_id, content FROM tasks WHERE id = $1',
-    [taskId],
-  );
+async function prepareTask(
+  pool: Pool,
+  provider: EmbeddingProvider,
+  taskId: number,
+): Promise<PrepareResult> {
+  const taskRes = await pool.query<{
+    id: number;
+    graph_id: string;
+    content: string;
+  }>('SELECT id, graph_id, content FROM tasks WHERE id = $1', [taskId]);
   // Deleted between event and processing — the FK CASCADE already cleaned its
   // chunks; nothing to do.
   if (taskRes.rows.length === 0) return { status: 'gone' };
   const { graph_id: graphId, content } = taskRes.rows[0];
 
   const sha = contentSha(content || '');
-  const cur = await pool.query<{ content_sha: string; embedding_model: string }>(
+  const cur = await pool.query<{
+    content_sha: string;
+    embedding_model: string;
+  }>(
     'SELECT content_sha, embedding_model FROM task_chunks WHERE task_id = $1 LIMIT 1',
     [taskId],
   );
@@ -154,7 +172,15 @@ async function writeChunks(
         `INSERT INTO task_chunks
            (task_id, graph_id, chunk_index, chunk_text, content_sha, embedding_model, embedding)
          VALUES ($1, $2, $3, $4, $5, $6, $7::halfvec)`,
-        [taskId, graphId, chunks[i].index, chunks[i].text, sha, modelId, vectorLiteral(vectors[i])],
+        [
+          taskId,
+          graphId,
+          chunks[i].index,
+          chunks[i].text,
+          sha,
+          modelId,
+          vectorLiteral(vectors[i]),
+        ],
       );
     }
     await client.query('COMMIT');
@@ -181,15 +207,29 @@ export interface SyncTaskOutcome {
  * (Re-)index one task: SHA-skip → chunk → embed → delete+reinsert. Embedding
  * runs OUTSIDE the transaction (it's the slow, IO/CPU step); the swap is atomic.
  */
-export async function syncTask(pool: Pool, provider: EmbeddingProvider, taskId: number): Promise<SyncTaskResult> {
+export async function syncTask(
+  pool: Pool,
+  provider: EmbeddingProvider,
+  taskId: number,
+): Promise<SyncTaskResult> {
   const prep = await prepareTask(pool, provider, taskId);
   if (prep.status !== 'needs-embed') return { status: prep.status };
 
   const vectors = await provider.embed(prep.chunks.map((c) => c.embedText));
   if (vectors.length !== prep.chunks.length) {
-    throw new Error(`embed returned ${vectors.length} vectors for ${prep.chunks.length} chunks`);
+    throw new Error(
+      `embed returned ${vectors.length} vectors for ${prep.chunks.length} chunks`,
+    );
   }
-  await writeChunks(pool, taskId, prep.graphId, prep.sha, provider.modelId, prep.chunks, vectors);
+  await writeChunks(
+    pool,
+    taskId,
+    prep.graphId,
+    prep.sha,
+    provider.modelId,
+    prep.chunks,
+    vectors,
+  );
   return { status: 'indexed', chunks: prep.chunks.length };
 }
 
@@ -205,8 +245,14 @@ export async function syncTask(pool: Pool, provider: EmbeddingProvider, taskId: 
  * throws (one poison text), it falls back to per-task syncTask so one bad task
  * can't sink the batch; a write that fails affects only its own task.
  */
-export async function syncTasks(pool: Pool, provider: EmbeddingProvider, taskIds: number[]): Promise<SyncTaskOutcome[]> {
-  const ids = [...new Set((taskIds || []).map(Number).filter(Number.isInteger))];
+export async function syncTasks(
+  pool: Pool,
+  provider: EmbeddingProvider,
+  taskIds: number[],
+): Promise<SyncTaskOutcome[]> {
+  const ids = [
+    ...new Set((taskIds || []).map(Number).filter(Number.isInteger)),
+  ];
   if (ids.length === 0) return [];
   // One task is just syncTask — no benefit to batching, and it keeps the
   // default (EMBED_TASKS_PER_PASS=1) path byte-identical to before.
@@ -220,7 +266,12 @@ export async function syncTasks(pool: Pool, provider: EmbeddingProvider, taskIds
 
   // Prepare every task (fetch + SHA-skip + split); collect those needing embed.
   const results: SyncTaskOutcome[] = [];
-  const pending: Array<{ taskId: number; graphId: string; sha: string; chunks: Chunk[] }> = [];
+  const pending: Array<{
+    taskId: number;
+    graphId: string;
+    sha: string;
+    chunks: Chunk[];
+  }> = [];
   for (const id of ids) {
     let prep: PrepareResult;
     try {
@@ -233,7 +284,12 @@ export async function syncTasks(pool: Pool, provider: EmbeddingProvider, taskIds
       results.push({ id, status: prep.status });
       continue;
     }
-    pending.push({ taskId: id, graphId: prep.graphId, sha: prep.sha, chunks: prep.chunks });
+    pending.push({
+      taskId: id,
+      graphId: prep.graphId,
+      sha: prep.sha,
+      chunks: prep.chunks,
+    });
   }
   if (pending.length === 0) return results;
 
@@ -243,16 +299,25 @@ export async function syncTasks(pool: Pool, provider: EmbeddingProvider, taskIds
   try {
     flatVectors = await provider.embed(flatTexts);
     if (flatVectors.length !== flatTexts.length) {
-      throw new Error(`embed returned ${flatVectors.length} vectors for ${flatTexts.length} chunks`);
+      throw new Error(
+        `embed returned ${flatVectors.length} vectors for ${flatTexts.length} chunks`,
+      );
     }
-  } catch (err) {
+  } catch {
     // Shared embed failed — fall back to per-task so one poison text doesn't
     // sink the whole batch (restores single-task isolation).
     for (const p of pending) {
       try {
-        results.push({ id: p.taskId, ...(await syncTask(pool, provider, p.taskId)) });
+        results.push({
+          id: p.taskId,
+          ...(await syncTask(pool, provider, p.taskId)),
+        });
       } catch (e) {
-        results.push({ id: p.taskId, status: 'failed', error: errorMessage(e) });
+        results.push({
+          id: p.taskId,
+          status: 'failed',
+          error: errorMessage(e),
+        });
       }
     }
     return results;
@@ -264,10 +329,26 @@ export async function syncTasks(pool: Pool, provider: EmbeddingProvider, taskIds
     const vectors = flatVectors.slice(cursor, cursor + p.chunks.length);
     cursor += p.chunks.length;
     try {
-      await writeChunks(pool, p.taskId, p.graphId, p.sha, provider.modelId, p.chunks, vectors);
-      results.push({ id: p.taskId, status: 'indexed', chunks: p.chunks.length });
+      await writeChunks(
+        pool,
+        p.taskId,
+        p.graphId,
+        p.sha,
+        provider.modelId,
+        p.chunks,
+        vectors,
+      );
+      results.push({
+        id: p.taskId,
+        status: 'indexed',
+        chunks: p.chunks.length,
+      });
     } catch (err) {
-      results.push({ id: p.taskId, status: 'failed', error: errorMessage(err) });
+      results.push({
+        id: p.taskId,
+        status: 'failed',
+        error: errorMessage(err),
+      });
     }
   }
   return results;
@@ -290,8 +371,14 @@ export async function syncAll(
   provider: EmbeddingProvider,
   { log = () => {} }: { log?: (msg: string) => void } = {},
 ): Promise<SyncAllResult> {
-  const tasks = await pool.query<{ id: number; content: string }>('SELECT id, content FROM tasks ORDER BY id');
-  const chunkMeta = await pool.query<{ task_id: number; content_sha: string; embedding_model: string }>(
+  const tasks = await pool.query<{ id: number; content: string }>(
+    'SELECT id, content FROM tasks ORDER BY id',
+  );
+  const chunkMeta = await pool.query<{
+    task_id: number;
+    content_sha: string;
+    embedding_model: string;
+  }>(
     'SELECT DISTINCT ON (task_id) task_id, content_sha, embedding_model FROM task_chunks',
   );
   const current = new Map(chunkMeta.rows.map((r) => [r.task_id, r]));
@@ -299,7 +386,11 @@ export async function syncAll(
   const out: SyncAllResult = { indexed: 0, skipped: 0, failed: 0 };
   for (const t of tasks.rows) {
     const cur = current.get(t.id);
-    if (cur && cur.content_sha === contentSha(t.content || '') && cur.embedding_model === provider.modelId) {
+    if (
+      cur &&
+      cur.content_sha === contentSha(t.content || '') &&
+      cur.embedding_model === provider.modelId
+    ) {
       out.skipped++;
       continue;
     }
@@ -342,7 +433,10 @@ export interface AnnRow {
  * what keep the ownership WHERE from starving ANN results.
  * Returns rows ordered nearest-first: { task_id, chunk_text, distance }.
  */
-export async function annSearchChunks(pool: Pool, { vector, gid, modelId, limit = 50 }: AnnSearchOpts): Promise<AnnRow[]> {
+export async function annSearchChunks(
+  pool: Pool,
+  { vector, gid, modelId, limit = 50 }: AnnSearchOpts,
+): Promise<AnnRow[]> {
   const gids = Array.isArray(gid) ? gid : [gid];
   const client = await pool.connect();
   try {
@@ -368,7 +462,11 @@ export async function annSearchChunks(pool: Pool, { vector, gid, modelId, limit 
     await client.query('COMMIT');
     return rows;
   } catch (err) {
-    try { await client.query('ROLLBACK'); } catch { /* connection already dead */ }
+    try {
+      await client.query('ROLLBACK');
+    } catch {
+      /* connection already dead */
+    }
     throw err;
   } finally {
     client.release();

@@ -28,7 +28,12 @@ import { num } from './_validate.ts';
 
 const router = Router({ mergeParams: true });
 
-const DEFAULTS = { minImportance: 2, staleDays: 90, lowConfidenceBelow: 0.5, maxResults: 50 };
+const DEFAULTS = {
+  minImportance: 2,
+  staleDays: 90,
+  lowConfidenceBelow: 0.5,
+  maxResults: 50,
+};
 const MAX_RESULTS_CAP = 500;
 
 interface FrontierRow {
@@ -47,14 +52,34 @@ router.post<{ gid: string }>('/', async (req, res, next) => {
   const b = requestBody(req);
   const { gid } = req.params;
 
-  const minImportance = num(b.minImportance, 'minImportance', DEFAULTS.minImportance, { min: 0, integer: true });
-  const staleDays = num(b.staleDays, 'staleDays', DEFAULTS.staleDays, { min: 0 });
-  const lowConfidenceBelow = num(b.lowConfidenceBelow, 'lowConfidenceBelow', DEFAULTS.lowConfidenceBelow, { min: 0, max: 1 });
-  const maxResults = num(b.maxResults, 'maxResults', DEFAULTS.maxResults, { min: 1, max: MAX_RESULTS_CAP, integer: true });
-  if ('error' in minImportance) return res.status(400).json({ error: minImportance.error });
-  if ('error' in staleDays) return res.status(400).json({ error: staleDays.error });
-  if ('error' in lowConfidenceBelow) return res.status(400).json({ error: lowConfidenceBelow.error });
-  if ('error' in maxResults) return res.status(400).json({ error: maxResults.error });
+  const minImportance = num(
+    b.minImportance,
+    'minImportance',
+    DEFAULTS.minImportance,
+    { min: 0, integer: true },
+  );
+  const staleDays = num(b.staleDays, 'staleDays', DEFAULTS.staleDays, {
+    min: 0,
+  });
+  const lowConfidenceBelow = num(
+    b.lowConfidenceBelow,
+    'lowConfidenceBelow',
+    DEFAULTS.lowConfidenceBelow,
+    { min: 0, max: 1 },
+  );
+  const maxResults = num(b.maxResults, 'maxResults', DEFAULTS.maxResults, {
+    min: 1,
+    max: MAX_RESULTS_CAP,
+    integer: true,
+  });
+  if ('error' in minImportance)
+    return res.status(400).json({ error: minImportance.error });
+  if ('error' in staleDays)
+    return res.status(400).json({ error: staleDays.error });
+  if ('error' in lowConfidenceBelow)
+    return res.status(400).json({ error: lowConfidenceBelow.error });
+  if ('error' in maxResults)
+    return res.status(400).json({ error: maxResults.error });
 
   try {
     // Importance via a correlated out-degree count over the load-bearing
@@ -105,7 +130,13 @@ router.post<{ gid: string }>('/', async (req, res, next) => {
                  (t.meta->>'significance')::numeric DESC NULLS LAST,
                  (t.meta->>'verified_at') ASC NULLS FIRST, t.id ASC
         LIMIT $5`,
-      [gid, minImportance.value, String(staleDays.value), lowConfidenceBelow.value, maxResults.value + 1],
+      [
+        gid,
+        minImportance.value,
+        String(staleDays.value),
+        lowConfidenceBelow.value,
+        maxResults.value + 1,
+      ],
     );
 
     const truncated = rows.length > maxResults.value;

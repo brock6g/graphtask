@@ -57,7 +57,11 @@ export function estimateTokens(text: string): number {
  * YAML head and returns the body with the fence stripped. We never embed the
  * YAML syntax, `status`, or timestamps — those are columns, not meaning (#190).
  */
-export function parseNode(content: string): { title: string; description: string; body: string } {
+export function parseNode(content: string): {
+  title: string;
+  description: string;
+  body: string;
+} {
   const text = content || '';
   const meta: Record<string, string> = {};
   let body = text;
@@ -81,7 +85,9 @@ export function parseNode(content: string): { title: string; description: string
 /** sha256 of the whole node content — the re-chunk trigger (#190 write path:
  *  skip embed entirely when this is unchanged). */
 export function contentSha(content: string): string {
-  return createHash('sha256').update(content || '', 'utf8').digest('hex');
+  return createHash('sha256')
+    .update(content || '', 'utf8')
+    .digest('hex');
 }
 
 // Split a section into heading-led blocks. A new section starts at every
@@ -107,18 +113,35 @@ function splitSections(body: string): string[] {
 // paragraphs first, fall back to sentences, then a hard word-window split for
 // the rare single sentence that still overflows. Each returned unit is the
 // finest granularity we'll pack with overlap.
-function explodeToUnits(section: string, target: number, estimate: TokenEstimator): string[] {
+function explodeToUnits(
+  section: string,
+  target: number,
+  estimate: TokenEstimator,
+): string[] {
   const out: string[] = [];
-  for (const para of section.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean)) {
-    if (estimate(para) <= target) { out.push(para); continue; }
+  for (const para of section
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean)) {
+    if (estimate(para) <= target) {
+      out.push(para);
+      continue;
+    }
     for (const sent of para.match(/[^.!?\n]+[.!?]*\s*|\n+/g) || [para]) {
       const s = sent.trim();
       if (!s) continue;
-      if (estimate(s) <= target) { out.push(s); continue; }
+      if (estimate(s) <= target) {
+        out.push(s);
+        continue;
+      }
       // Hard word-window fallback for a single oversized sentence.
       const words = s.split(/\s+/);
-      const per = Math.max(1, Math.floor(target / Math.max(1, estimate(s) / words.length)));
-      for (let i = 0; i < words.length; i += per) out.push(words.slice(i, i + per).join(' '));
+      const per = Math.max(
+        1,
+        Math.floor(target / Math.max(1, estimate(s) / words.length)),
+      );
+      for (let i = 0; i < words.length; i += per)
+        out.push(words.slice(i, i + per).join(' '));
     }
   }
   return out;
@@ -128,7 +151,11 @@ function explodeToUnits(section: string, target: number, estimate: TokenEstimato
 // unit-bounded) on purpose: an overlap that swallowed a whole paragraph would
 // nearly double the chunk — the bug that produced a 584-tok outlier on real
 // data. Capping the tail at `overlap` keeps every emitted chunk ≤ target+overlap.
-function overlapSuffix(text: string, overlap: number, estimate: TokenEstimator): string {
+function overlapSuffix(
+  text: string,
+  overlap: number,
+  estimate: TokenEstimator,
+): string {
   if (overlap <= 0) return '';
   const words = text.split(/\s+/).filter(Boolean);
   const tail: string[] = [];
@@ -145,7 +172,12 @@ function overlapSuffix(text: string, overlap: number, estimate: TokenEstimator):
 // is already ≤ target from explodeToUnits, so a window never overflows), then
 // prepend an overlap suffix from the previous window so context isn't severed
 // at a boundary. Result: each chunk ≤ target + overlap.
-function packWithOverlap(units: string[], target: number, overlap: number, estimate: TokenEstimator): string[] {
+function packWithOverlap(
+  units: string[],
+  target: number,
+  overlap: number,
+  estimate: TokenEstimator,
+): string[] {
   const windows: string[] = [];
   let cur: string[] = [];
   let curTok = 0;
@@ -182,7 +214,11 @@ function packWithOverlap(units: string[], target: number, overlap: number, estim
  * 512 / 8192 windows.
  */
 export function chunkParts(
-  { title = '', description = '', body = '' }: { title?: string; description?: string; body?: string } = {},
+  {
+    title = '',
+    description = '',
+    body = '',
+  }: { title?: string; description?: string; body?: string } = {},
   opts: ChunkOpts = {},
 ): Chunk[] {
   const target = opts.targetTokens ?? DEFAULT_TARGET_TOKENS;
@@ -195,7 +231,14 @@ export function chunkParts(
     if (estimate(section) <= target) {
       passages.push(section);
     } else {
-      passages.push(...packWithOverlap(explodeToUnits(section, target, estimate), target, overlap, estimate));
+      passages.push(
+        ...packWithOverlap(
+          explodeToUnits(section, target, estimate),
+          target,
+          overlap,
+          estimate,
+        ),
+      );
     }
   }
   // A node with a title but no body still yields one chunk (title-only), so it
@@ -205,7 +248,8 @@ export function chunkParts(
   const titlePrefix = title ? title + '\n\n' : '';
   return passages.map((text, index) => {
     let embedText = titlePrefix + text;
-    if (index === 0 && description) embedText = titlePrefix + description + '\n\n' + text;
+    if (index === 0 && description)
+      embedText = titlePrefix + description + '\n\n' + text;
     embedText = embedText.trim();
     return { index, text, embedText, tokens: estimate(embedText) };
   });
@@ -222,7 +266,10 @@ export interface SplitResult {
  * chunks (#190). Thin wrapper: parse → chunk → stamp the content sha (the
  * re-chunk trigger for the write path).
  */
-export function splitMarkdown(content: string, opts: ChunkOpts = {}): SplitResult {
+export function splitMarkdown(
+  content: string,
+  opts: ChunkOpts = {},
+): SplitResult {
   const { title, description, body } = parseNode(content);
   return {
     nodeSha: contentSha(content),
@@ -231,4 +278,12 @@ export function splitMarkdown(content: string, opts: ChunkOpts = {}): SplitResul
   };
 }
 
-export default { splitMarkdown, chunkParts, parseNode, contentSha, estimateTokens, DEFAULT_TARGET_TOKENS, DEFAULT_OVERLAP_TOKENS };
+export default {
+  splitMarkdown,
+  chunkParts,
+  parseNode,
+  contentSha,
+  estimateTokens,
+  DEFAULT_TARGET_TOKENS,
+  DEFAULT_OVERLAP_TOKENS,
+};

@@ -47,7 +47,12 @@ export function authHeaders(cfg: AuthConfig = {}): Record<string, string> {
 /** The one fetch contract the providers use: POST JSON and read the JSON body. */
 export type JsonFetch = (
   url: string,
-  init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal },
+  init: {
+    method: string;
+    headers: Record<string, string>;
+    body: string;
+    signal: AbortSignal;
+  },
 ) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
 /**
@@ -70,7 +75,12 @@ export async function postJson(
     let res;
     // Network errors / timeouts are retryable — keep them inside the catch.
     try {
-      res = await fetchFn(url, { method: 'POST', headers, body, signal: ctrl.signal });
+      res = await fetchFn(url, {
+        method: 'POST',
+        headers,
+        body,
+        signal: ctrl.signal,
+      });
     } catch (err) {
       clearTimeout(timer);
       lastErr = err;
@@ -81,8 +91,14 @@ export async function postJson(
     if (res.ok) return await res.json();
     // HTTP-status failures are handled here, OUTSIDE the network catch, so a
     // 4xx fails fast (our bug — bad auth/payload) instead of being retried.
-    const httpErr = new ProviderHttpError(`provider responded HTTP ${res.status}`, res.status);
-    if (res.status >= 500 && attempt < retries) { lastErr = httpErr; continue; }
+    const httpErr = new ProviderHttpError(
+      `provider responded HTTP ${res.status}`,
+      res.status,
+    );
+    if (res.status >= 500 && attempt < retries) {
+      lastErr = httpErr;
+      continue;
+    }
     throw httpErr;
   }
   throw lastErr;
@@ -97,4 +113,10 @@ export function l2normalize(vec: number[]): number[] {
   return vec.map((x) => x / norm);
 }
 
-export default { authHeaders, postJson, l2normalize, DEFAULT_TIMEOUT_MS, DEFAULT_RETRIES };
+export default {
+  authHeaders,
+  postJson,
+  l2normalize,
+  DEFAULT_TIMEOUT_MS,
+  DEFAULT_RETRIES,
+};

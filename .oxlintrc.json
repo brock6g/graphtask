@@ -1,0 +1,86 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  // Guardrail tiers (tightest first):
+  //   categories correctness/suspicious/perf => error (default core hygiene)
+  //   explicit rules below => the thermo-nuclear Quality Bar, mechanically enforced
+  //   scripts/quality-gate.mjs => AST-level bans tsc/linters cannot express
+  // Style/pedantic categories stay off: tsc strictness + oxfmt own style here.
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error",
+    "perf": "error",
+    "restriction": "off",
+    "pedantic": "off",
+    "style": "off",
+    "nursery": "off"
+  },
+  "plugins": ["typescript", "unicorn", "import"],
+  "rules": {
+    // --- Thermo-nuclear bans (mirror the migration Quality Bar) ---
+    "typescript/no-explicit-any": "error",
+    "typescript/ban-ts-comment": [
+      "error",
+      {
+        "ts-expect-error": true,
+        "ts-ignore": true,
+        "ts-nocheck": true,
+        "allow-with-description": false
+      }
+    ],
+    "typescript/no-non-null-assertion": "error",
+    "typescript/no-unnecessary-type-assertion": "error",
+    "typescript/no-dynamic-delete": "error",
+    // --- Type system discipline ---
+    "typescript/consistent-type-imports": [
+      "error",
+      { "fixStyle": "inline-type-imports" }
+    ],
+    "typescript/consistent-type-exports": "error",
+    "typescript/no-import-type-side-effects": "error",
+    "typescript/no-require-imports": "error",
+    // --- Core hygiene tightened ---
+    "eslint/no-unused-vars": [
+      "error",
+      { "args": "none", "caughtErrors": "all", "ignoreRestSiblings": true }
+    ],
+    "eslint/eqeqeq": ["error", "smart"],
+    "eslint/no-throw-literal": "error",
+    "eslint/no-async-promise-executor": "error",
+    "eslint/no-constant-condition": "error",
+    "eslint/no-dupe-else-if": "error",
+    "eslint/no-self-assign": "error",
+    "eslint/no-useless-catch": "error",
+    "eslint/preserve-caught-error": "error",
+    "eslint/no-shadow": "error",
+    // Test-only reset helpers are a deliberate convention (see CLAUDE.md).
+    "eslint/no-underscore-dangle": [
+      "error",
+      {
+        "allow": [
+          "__dirname",
+          "_resetForTest",
+          "_resetAdapterCacheForTests",
+          "_setAdapterForTests"
+        ]
+      }
+    ],
+    "unicorn/no-new-array": "error",
+    "unicorn/no-useless-fallback-in-spread": "error",
+    "unicorn/no-array-method-this-argument": "error",
+    "unicorn/no-instanceof-array": "error",
+    "import/no-cycle": "error",
+    // --- Deliberately off (see Decision Log in the migration plan / CLAUDE.md) ---
+    // Behavior-sensitive or repo-idiomatic patterns, not guardrail material:
+    "unicorn/no-array-sort": "off",
+    "unicorn/require-module-specifiers": "off",
+    "unicorn/consistent-function-scoping": "off",
+    "eslint/require-await": "off",
+    "eslint/no-await-in-loop": "off",
+    "eslint/no-unmodified-loop-condition": "off",
+    "eslint/no-promise-executor-return": "off",
+    "import/no-named-as-default-member": "off",
+    "unicorn/no-null": "off",
+    "import/no-default-export": "off"
+  },
+  "ignorePatterns": ["public", "node_modules", "dist", "coverage"]
+}

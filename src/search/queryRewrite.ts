@@ -63,7 +63,11 @@ interface QueryRewriteWireAdapter {
   defaultModel: string;
   tokenEnv: string;
   headers: (token: string) => Record<string, string>;
-  payload: (model: string, maxTokens: number, q: string) => Record<string, unknown>;
+  payload: (
+    model: string,
+    maxTokens: number,
+    q: string,
+  ) => Record<string, unknown>;
   parse: (data: unknown) => string | null;
 }
 
@@ -95,7 +99,8 @@ const PROVIDERS = {
       const content = isRecord(data) ? data.content : null;
       if (!Array.isArray(content)) return null;
       for (const b of content) {
-        if (isRecord(b) && b.type === 'text' && typeof b.text === 'string') return b.text;
+        if (isRecord(b) && b.type === 'text' && typeof b.text === 'string')
+          return b.text;
       }
       return null;
     },
@@ -121,9 +126,12 @@ const PROVIDERS = {
     }),
     parse: (data: unknown) => {
       const choices = isRecord(data) ? data.choices : null;
-      const first = Array.isArray(choices) && choices.length > 0 ? choices[0] : null;
+      const first =
+        Array.isArray(choices) && choices.length > 0 ? choices[0] : null;
       const message = isRecord(first) ? first.message : null;
-      return isRecord(message) && typeof message.content === 'string' ? message.content : null;
+      return isRecord(message) && typeof message.content === 'string'
+        ? message.content
+        : null;
     },
   },
 } satisfies Record<QueryRewriteProviderName, QueryRewriteWireAdapter>;
@@ -141,14 +149,17 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 // the query UNCHANGED when it's already a good search query, so the stage can't
 // hurt the direct queries that retrieval already nails.
 const SYSTEM_PROMPT = [
-  'You rewrite a user\'s search query for a hybrid keyword + vector search engine over a knowledge base.',
+  "You rewrite a user's search query for a hybrid keyword + vector search engine over a knowledge base.",
   'Output ONE rewritten query and nothing else — no preamble, no quotes, no explanation.',
   'Goal: surface the documents the user actually wants. If the query\'s literal words point at a different topic than the user\'s intent, translate the intent into the concrete terms the relevant documents would use (e.g. "keep the servers powered up" -> energy, electricity, utilities, grid, power).',
   'If the query is already a clear, specific keyword query, return it essentially unchanged — do not pad it.',
   'Keep it short: a phrase or comma-separated terms, not a sentence.',
 ].join('\n');
 
-export function createQueryRewriter(cfg: QueryRewriterConfig = {}, deps: QueryRewriterDeps = {}): QueryRewriter | null {
+export function createQueryRewriter(
+  cfg: QueryRewriterConfig = {},
+  deps: QueryRewriterDeps = {},
+): QueryRewriter | null {
   const backend = cfg.backend || 'none';
   if (backend === 'none') return null;
   if (backend === 'fixture') return createFixtureRewriter(cfg);
@@ -164,15 +175,19 @@ function createFixtureRewriter(cfg: QueryRewriterConfig): QueryRewriter {
     async rewrite(query) {
       const q = String(query || '');
       const hit = map[q] ?? map[q.trim()];
-      return (typeof hit === 'string' && hit.trim()) ? hit : q;
+      return typeof hit === 'string' && hit.trim() ? hit : q;
     },
   };
 }
 
-function createLlmRewriter(cfg: QueryRewriterConfig, { fetchImpl }: QueryRewriterDeps = {}): QueryRewriter {
+function createLlmRewriter(
+  cfg: QueryRewriterConfig,
+  { fetchImpl }: QueryRewriterDeps = {},
+): QueryRewriter {
   const fetchFn = fetchImpl || globalThis.fetch;
   const providerName = cfg.provider || 'anthropic';
-  if (!isRewriteProviderName(providerName)) throw new Error(`unknown query-rewrite provider "${providerName}"`);
+  if (!isRewriteProviderName(providerName))
+    throw new Error(`unknown query-rewrite provider "${providerName}"`);
   const provider = PROVIDERS[providerName];
   const url = cfg.baseUrl || provider.url;
   const model = cfg.model || provider.defaultModel;

@@ -73,7 +73,9 @@ function notify(
   payload: SelectionChangePayload | SelectionClearedPayload,
 ): void {
   for (const fn of listeners) {
-    try { fn(graphId, op, payload); } catch {}
+    try {
+      fn(graphId, op, payload);
+    } catch {}
   }
 }
 

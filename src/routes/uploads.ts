@@ -54,7 +54,10 @@ router.post<{ gid: string }>(
   express.raw({ type: () => true, limit: MAX_BYTES }),
   async (req, res) => {
     const { gid } = req.params;
-    const rawCT = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+    const rawCT = String(req.headers['content-type'] || '')
+      .split(';')[0]
+      .trim()
+      .toLowerCase();
     if (!ALLOWED_TYPES.has(rawCT)) {
       return res.status(415).json({ error: 'unsupported image type' });
     }
@@ -85,7 +88,8 @@ router.get<{ gid: string; id: string }>('/:id', async (req, res) => {
     'SELECT bytes, content_type FROM uploads WHERE id = $1 AND graph_id = $2',
     [id, gid],
   );
-  if (result.rows.length === 0) return res.status(404).json({ error: 'not found' });
+  if (result.rows.length === 0)
+    return res.status(404).json({ error: 'not found' });
   const row = result.rows[0];
   // Opaque ID → immutable bytes. Cache forever; if the user replaces an
   // image we mint a new id (and the old row becomes a reap candidate).
@@ -98,7 +102,11 @@ router.get<{ gid: string; id: string }>('/:id', async (req, res) => {
 // Handle express.raw's "413 Payload Too Large" error so the client sees a
 // JSON message instead of Express's default HTML body.
 router.use((err: unknown, req: Request, res: Response, next: NextFunction) => {
-  if (err instanceof Error && 'type' in err && err.type === 'entity.too.large') {
+  if (
+    err instanceof Error &&
+    'type' in err &&
+    err.type === 'entity.too.large'
+  ) {
     const mb = Math.round((MAX_BYTES / 1024 / 1024) * 10) / 10;
     return res.status(413).json({ error: `image must be ${mb} MB or smaller` });
   }

@@ -13,7 +13,16 @@
 
 import { errorMessage } from './errors.ts';
 
-const COMPARATORS = new Set(['$eq', '$ne', '$gt', '$gte', '$lt', '$lte', '$in', '$nin']);
+const COMPARATORS = new Set([
+  '$eq',
+  '$ne',
+  '$gt',
+  '$gte',
+  '$lt',
+  '$lte',
+  '$in',
+  '$nin',
+]);
 
 type MetaRecord = Record<string, unknown>;
 type Matcher = (meta: MetaRecord) => boolean;
@@ -37,7 +46,8 @@ function compareValues(a: unknown, b: unknown): number | null {
   if (typeof a === 'string' && typeof b === 'string') {
     const da = Date.parse(a);
     const db = Date.parse(b);
-    if (!Number.isNaN(da) && !Number.isNaN(db)) return da < db ? -1 : da > db ? 1 : 0;
+    if (!Number.isNaN(da) && !Number.isNaN(db))
+      return da < db ? -1 : da > db ? 1 : 0;
     return a < b ? -1 : a > b ? 1 : 0;
   }
   return null;
@@ -62,9 +72,13 @@ function present(meta: MetaRecord, field: string): boolean {
 function makeOpTest(field: string, op: string, operand: unknown): Matcher {
   switch (op) {
     case '$eq':
-      return (m) => (present(m, field) ? valuesEqual(m[field], operand) : operand === null);
+      return (m) =>
+        present(m, field) ? valuesEqual(m[field], operand) : operand === null;
     case '$ne':
-      return (m) => !(present(m, field) ? valuesEqual(m[field], operand) : operand === null);
+      return (m) =>
+        !(present(m, field)
+          ? valuesEqual(m[field], operand)
+          : operand === null);
     case '$gt':
       return (m) => present(m, field) && compareValues(m[field], operand) === 1;
     case '$gte':
@@ -73,7 +87,8 @@ function makeOpTest(field: string, op: string, operand: unknown): Matcher {
         return present(m, field) && (cmp === 0 || cmp === 1);
       };
     case '$lt':
-      return (m) => present(m, field) && compareValues(m[field], operand) === -1;
+      return (m) =>
+        present(m, field) && compareValues(m[field], operand) === -1;
     case '$lte':
       return (m) => {
         const cmp = compareValues(m[field], operand);
@@ -81,10 +96,12 @@ function makeOpTest(field: string, op: string, operand: unknown): Matcher {
       };
     case '$in':
       if (!isArray(operand)) throw new Error('$in requires an array');
-      return (m) => present(m, field) && operand.some((v) => valuesEqual(m[field], v));
+      return (m) =>
+        present(m, field) && operand.some((v) => valuesEqual(m[field], v));
     case '$nin':
       if (!isArray(operand)) throw new Error('$nin requires an array');
-      return (m) => !(present(m, field) && operand.some((v) => valuesEqual(m[field], v)));
+      return (m) =>
+        !(present(m, field) && operand.some((v) => valuesEqual(m[field], v)));
     default:
       throw new Error(`unknown operator "${op}"`);
   }
@@ -93,11 +110,13 @@ function makeOpTest(field: string, op: string, operand: unknown): Matcher {
 function compileFieldCond(field: string, cond: unknown): Matcher {
   // Bare value → implicit $eq.
   if (!isRecord(cond)) {
-    return (m) => (present(m, field) ? valuesEqual(m[field], cond) : cond === null);
+    return (m) =>
+      present(m, field) ? valuesEqual(m[field], cond) : cond === null;
   }
   const tests: Matcher[] = [];
   for (const [op, operand] of Object.entries(cond)) {
-    if (!COMPARATORS.has(op)) throw new Error(`unknown operator "${op}" for field "${field}"`);
+    if (!COMPARATORS.has(op))
+      throw new Error(`unknown operator "${op}" for field "${field}"`);
     tests.push(makeOpTest(field, op, operand));
   }
   return (m) => tests.every((t) => t(m));
@@ -110,9 +129,14 @@ function compileNode(nodeFilter: unknown): Matcher {
   const tests: Matcher[] = [];
   for (const [key, val] of Object.entries(nodeFilter)) {
     if (key === '$and' || key === '$or') {
-      if (!isArray(val) || val.length === 0) throw new Error(`${key} requires a non-empty array`);
+      if (!isArray(val) || val.length === 0)
+        throw new Error(`${key} requires a non-empty array`);
       const subs = val.map(compileNode);
-      tests.push(key === '$and' ? (m) => subs.every((s) => s(m)) : (m) => subs.some((s) => s(m)));
+      tests.push(
+        key === '$and'
+          ? (m) => subs.every((s) => s(m))
+          : (m) => subs.some((s) => s(m)),
+      );
     } else if (key.startsWith('$')) {
       throw new Error(`unknown top-level operator "${key}"`);
     } else {

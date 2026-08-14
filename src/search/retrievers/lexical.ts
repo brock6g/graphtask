@@ -25,7 +25,9 @@ export interface LexicalRetrieverOpts {
   ranker?: 'tiered' | 'bm25';
 }
 
-export function createLexicalRetriever(opts: LexicalRetrieverOpts = {}): Retriever {
+export function createLexicalRetriever(
+  opts: LexicalRetrieverOpts = {},
+): Retriever {
   const baseTopK = opts.topK ?? DEFAULT_TOPK;
   const rank = opts.ranker === 'bm25' ? bm25Search : lexicalSearch;
   return {

@@ -38,7 +38,13 @@ const router = Router({ mergeParams: true });
 // alpha=0.5 (proximity-leaning) beat relevance-leaning since the bridge nodes
 // are structurally close but not lexically relevant. Ranges are guardrails so a
 // request can't ask the box to dump the world.
-const DEFAULTS = { hops: 2, maxNodes: 30, maxBodyChars: 1500, seedTopK: 3, alpha: 0.5 };
+const DEFAULTS = {
+  hops: 2,
+  maxNodes: 30,
+  maxBodyChars: 1500,
+  seedTopK: 3,
+  alpha: 0.5,
+};
 const INT_RANGES = {
   hops: [1, 3],
   maxNodes: [1, 100],
@@ -68,7 +74,9 @@ function isEdgeType(v: unknown): v is EdgeType {
   return typeof v === 'string' && EDGE_TYPES.some((t) => t === v);
 }
 
-function validateBody(body: unknown): { error: string } | { value: ContextInput } {
+function validateBody(
+  body: unknown,
+): { error: string } | { value: ContextInput } {
   const b = isRecord(body) ? body : {};
   const out: ContextInput = {
     query: null,
@@ -84,13 +92,16 @@ function validateBody(body: unknown): { error: string } | { value: ContextInput 
     config: undefined,
   };
 
-  const query = typeof b.query === 'string' && b.query.trim() !== '' ? b.query : null;
+  const query =
+    typeof b.query === 'string' && b.query.trim() !== '' ? b.query : null;
   const hasSeeds = Array.isArray(b.seeds) && b.seeds.length > 0;
-  if (query === null && !hasSeeds) return { error: 'query or seeds is required' };
+  if (query === null && !hasSeeds)
+    return { error: 'query or seeds is required' };
   out.query = query;
 
   if (b.seeds !== undefined && b.seeds !== null) {
-    if (!Array.isArray(b.seeds)) return { error: 'seeds must be an array of node ids' };
+    if (!Array.isArray(b.seeds))
+      return { error: 'seeds must be an array of node ids' };
     const seeds: number[] = [];
     for (const s of b.seeds) {
       if (typeof s !== 'number' || !Number.isInteger(s) || s <= 0) {
@@ -118,7 +129,12 @@ function validateBody(body: unknown): { error: string } | { value: ContextInput 
     return { error: EDGE_TYPES_ERROR };
   }
 
-  for (const name of ['hops', 'maxNodes', 'maxBodyChars', 'seedTopK'] as const) {
+  for (const name of [
+    'hops',
+    'maxNodes',
+    'maxBodyChars',
+    'seedTopK',
+  ] as const) {
     const r = intInRange(b[name], name, INT_RANGES[name], DEFAULTS[name]);
     if ('error' in r) return { error: r.error };
     out[name] = r.value;
@@ -136,7 +152,8 @@ function validateBody(body: unknown): { error: string } | { value: ContextInput 
   // E15.B1 — optional metadata filter applied at OUTPUT (never traversal).
   out.filter = b.filter ?? null;
   const compiled = compileFilter(out.filter);
-  if ('error' in compiled) return { error: `invalid filter: ${compiled.error}` };
+  if ('error' in compiled)
+    return { error: `invalid filter: ${compiled.error}` };
   out.match = compiled.match;
 
   out.config = b.config;
@@ -149,7 +166,11 @@ function validateBody(body: unknown): { error: string } | { value: ContextInput 
 // non-matching appendages (≤1 matching neighbor) are dropped. This keeps the
 // filter from severing connectivity between high-confidence nodes that are only
 // linked through a low-confidence intermediate.
-function findBridges(ids: number[], edges: InducedEdge[], matchSet: Set<number>): Set<number> {
+function findBridges(
+  ids: number[],
+  edges: InducedEdge[],
+  matchSet: Set<number>,
+): Set<number> {
   const adj = new Map<number, Set<number>>();
   const link = (a: number, b: number) => {
     if (!adj.has(a)) adj.set(a, new Set());
@@ -218,7 +239,12 @@ router.post<{ gid: string }>('/', async (req, res, next) => {
       // dense leg this deployment runs on.
       service = serviceForRequest(p.config, pool);
     } catch (err) {
-      if (err instanceof Error && 'status' in err && err.status === 400 && 'errors' in err) {
+      if (
+        err instanceof Error &&
+        'status' in err &&
+        err.status === 400 &&
+        'errors' in err
+      ) {
         return res.status(400).json({ error: err.message, errors: err.errors });
       }
       return next(err);
@@ -233,11 +259,15 @@ router.post<{ gid: string }>('/', async (req, res, next) => {
     }
     candidates.forEach((c, i) => {
       const id = Number(c.taskId);
-      if (Number.isFinite(id) && !relevanceRank.has(id)) relevanceRank.set(id, i);
+      if (Number.isFinite(id) && !relevanceRank.has(id))
+        relevanceRank.set(id, i);
     });
     // Explicit seeds win; otherwise seed from the top search hits.
     if (seeds.length === 0) {
-      seeds = candidates.slice(0, p.seedTopK).map((c) => Number(c.taskId)).filter(Number.isFinite);
+      seeds = candidates
+        .slice(0, p.seedTopK)
+        .map((c) => Number(c.taskId))
+        .filter(Number.isFinite);
     }
   }
 
@@ -250,22 +280,31 @@ router.post<{ gid: string }>('/', async (req, res, next) => {
     const present = new Set(rows.map((r) => Number(r.id)));
     const missing = p.seeds.filter((id) => !present.has(id));
     if (missing.length) {
-      return res.status(400).json({ error: `seed(s) not found in graph: ${missing.join(', ')}` });
+      return res
+        .status(400)
+        .json({ error: `seed(s) not found in graph: ${missing.join(', ')}` });
     }
   }
 
   // No seeds resolved (e.g. query matched nothing and none were given) → empty pack.
   if (seeds.length === 0) {
     timings.total = Date.now() - t0;
-    return res.json({ seeds: [], nodes: [], edges: [], timings, truncated: false });
+    return res.json({
+      seeds: [],
+      nodes: [],
+      edges: [],
+      timings,
+      truncated: false,
+    });
   }
 
   // 3. Load edges and run the pure neighborhood selection.
   const eStart = Date.now();
-  const { rows: edgeRows } = await pool.query<{ source_id: number; target_id: number; type: EdgeType }>(
-    'SELECT source_id, target_id, type FROM edges WHERE graph_id = $1',
-    [gid],
-  );
+  const { rows: edgeRows } = await pool.query<{
+    source_id: number;
+    target_id: number;
+    type: EdgeType;
+  }>('SELECT source_id, target_id, type FROM edges WHERE graph_id = $1', [gid]);
   const { ids, dist, edges, truncated } = buildNeighborhood({
     seeds,
     edges: edgeRows,
@@ -283,7 +322,10 @@ router.post<{ gid: string }>('/', async (req, res, next) => {
     'SELECT id, content FROM tasks WHERE graph_id = $1 AND id = ANY($2)',
     [gid, ids],
   );
-  const byId = new Map<number, { title: string; status: string; body: string }>();
+  const byId = new Map<
+    number,
+    { title: string; status: string; body: string }
+  >();
   const metaById = new Map<number, TaskMeta>(); // sidecar so the unfiltered node shape stays pristine
   for (const row of nodeRows) {
     const { meta, body } = parseMarkdown(row.content || '');
@@ -299,10 +341,17 @@ router.post<{ gid: string }>('/', async (req, res, next) => {
     const n = byId.get(id);
     if (!n) continue;
     const full = n.body;
-    const clipped = p.maxBodyChars >= 0 && full.length > p.maxBodyChars
-      ? full.slice(0, p.maxBodyChars)
-      : full;
-    const node: ContextNode = { id, title: n.title, status: n.status, dist: dist.get(id) ?? null, body: clipped };
+    const clipped =
+      p.maxBodyChars >= 0 && full.length > p.maxBodyChars
+        ? full.slice(0, p.maxBodyChars)
+        : full;
+    const node: ContextNode = {
+      id,
+      title: n.title,
+      status: n.status,
+      dist: dist.get(id) ?? null,
+      body: clipped,
+    };
     if (clipped.length < full.length) node.bodyTruncated = true;
     nodes.push(node);
   }
@@ -314,7 +363,9 @@ router.post<{ gid: string }>('/', async (req, res, next) => {
   let outEdges = edges;
   if (p.filter) {
     const presentIds = nodes.map((n) => n.id);
-    const matchSet = new Set(nodes.filter((n) => p.match(metaById.get(n.id) || {})).map((n) => n.id));
+    const matchSet = new Set(
+      nodes.filter((n) => p.match(metaById.get(n.id) || {})).map((n) => n.id),
+    );
     const bridges = findBridges(presentIds, edges, matchSet);
     const keep = new Set([...matchSet, ...bridges]);
     nodes = nodes

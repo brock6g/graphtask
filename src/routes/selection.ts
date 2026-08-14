@@ -14,7 +14,8 @@ const router = Router({ mergeParams: true });
 
 router.post<{ gid: string }>('/', (req, res) => {
   const writerId = req.writer?.id;
-  if (!writerId) return res.status(400).json({ error: 'X-Writer-Id is required' });
+  if (!writerId)
+    return res.status(400).json({ error: 'X-Writer-Id is required' });
   const { gid } = req.params;
   // selectionState.setSelection re-sanitizes the payload (id arrays,
   // anchor shapes) and applies a per-writer rate-limit, so we don't need to

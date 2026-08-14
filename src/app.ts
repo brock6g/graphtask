@@ -23,7 +23,14 @@ import frontierRouter from './routes/frontier.ts';
 import decisionsAtRiskRouter from './routes/decisionsAtRisk.ts';
 import inconsistencyRouter from './routes/inconsistency.ts';
 import structureRouter from './routes/structure.ts';
-import { startSse, subscribe, unsubscribe, tryReserveSlot, releaseSlot, broadcastPresence } from './sse.ts';
+import {
+  startSse,
+  subscribe,
+  unsubscribe,
+  tryReserveSlot,
+  releaseSlot,
+  broadcastPresence,
+} from './sse.ts';
 import { writerType } from './writerType.ts';
 import { getAdapter } from './auth/index.ts';
 import { verifyAuth } from './auth/middleware.ts';
@@ -66,31 +73,42 @@ app.get('/api/config', (req, res) => {
 // mutation, payload `{ graph_id, kind, op }`. Browser subscribes via
 // EventSource and refetches the graph on each event. canRead-gated so that
 // auth-on instances don't leak private graph traffic to anonymous viewers.
-app.get<{ gid: string }>('/api/graphs/:gid/events', requireGraph('read'), (req, res) => {
-  const { gid } = req.params;
-  // Cap concurrent SSE connections to stay below the process fd ceiling.
-  // Browsers using EventSource will retry automatically after Retry-After.
-  if (!tryReserveSlot()) {
-    res.set('Retry-After', '10').status(503).json({ error: 'too many concurrent viewers; please retry' });
-    return;
-  }
-  res.setHeader('Content-Type', 'text/event-stream');
-  res.setHeader('Cache-Control', 'no-cache, no-transform');
-  res.setHeader('Connection', 'keep-alive');
-  res.setHeader('X-Accel-Buffering', 'no');
-  res.flushHeaders?.();
-  res.write(`: connected\n\n`);
-  subscribe(gid, res);
-  const heartbeat = setInterval(() => {
-    try { res.write(': heartbeat\n\n'); } catch {}
-  }, 25000);
-  req.on('close', () => {
-    clearInterval(heartbeat);
-    unsubscribe(gid, res);
-    releaseSlot();
-    try { res.end(); } catch {}
-  });
-});
+app.get<{ gid: string }>(
+  '/api/graphs/:gid/events',
+  requireGraph('read'),
+  (req, res) => {
+    const { gid } = req.params;
+    // Cap concurrent SSE connections to stay below the process fd ceiling.
+    // Browsers using EventSource will retry automatically after Retry-After.
+    if (!tryReserveSlot()) {
+      res
+        .set('Retry-After', '10')
+        .status(503)
+        .json({ error: 'too many concurrent viewers; please retry' });
+      return;
+    }
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+    res.write(`: connected\n\n`);
+    subscribe(gid, res);
+    const heartbeat = setInterval(() => {
+      try {
+        res.write(': heartbeat\n\n');
+      } catch {}
+    }, 25000);
+    req.on('close', () => {
+      clearInterval(heartbeat);
+      unsubscribe(gid, res);
+      releaseSlot();
+      try {
+        res.end();
+      } catch {}
+    });
+  },
+);
 
 // :gid is an opaque short string; no format validation here. A bad id just
 // won't match any row and the guard returns 404. Each sub-router carries the
@@ -121,8 +139,16 @@ app.use('/api/reports', reportsAllRouter);
 // it's a POST (the query/seeds ride in the body).
 app.use('/api/graphs/:gid/context', requireGraph('read'), contextRouter);
 app.use('/api/graphs/:gid/frontier', requireGraph('read'), frontierRouter);
-app.use('/api/graphs/:gid/decisions/at-risk', requireGraph('read'), decisionsAtRiskRouter);
-app.use('/api/graphs/:gid/inconsistencies', requireGraph('read'), inconsistencyRouter);
+app.use(
+  '/api/graphs/:gid/decisions/at-risk',
+  requireGraph('read'),
+  decisionsAtRiskRouter,
+);
+app.use(
+  '/api/graphs/:gid/inconsistencies',
+  requireGraph('read'),
+  inconsistencyRouter,
+);
 app.use('/api/graphs/:gid/structure', requireGraph('read'), structureRouter);
 app.use('/api/graphs/:gid/presence', requireGraph('read'), presenceRouter);
 app.use('/api/graphs/:gid/selection', requireGraph('read'), selectionRouter);
@@ -146,7 +172,12 @@ startSse();
 presence.startReaper();
 presence.startActiveSweep();
 presence.onChange((graphId, op, writer) => {
-  broadcastPresence(graphId, { graph_id: graphId, kind: 'presence', op, writer });
+  broadcastPresence(graphId, {
+    graph_id: graphId,
+    kind: 'presence',
+    op,
+    writer,
+  });
   // When a writer leaves (Stop hook DELETE, sendBeacon on unload, idle reaper),
   // wipe their selection state so peers' colored outlines and cursor labels
   // disappear in the same SSE round-trip rather than lingering.
@@ -158,7 +189,12 @@ presence.onChange((graphId, op, writer) => {
 // by `kind`). Payload from selectionState includes writer_id + the
 // node_ids/edge_ids/editing/cursor_anchor snapshot.
 selectionState.onChange((graphId, op, payload) => {
-  broadcastPresence(graphId, { graph_id: graphId, kind: 'selection', op, ...payload });
+  broadcastPresence(graphId, {
+    graph_id: graphId,
+    kind: 'selection',
+    op,
+    ...payload,
+  });
 });
 
 // Single-node permalink — ONE naming system for nodes (owner decision
@@ -176,7 +212,11 @@ selectionState.onChange((graphId, op, payload) => {
 // (a viewer with no access gets a 403 and the page says so).
 app.get('/g/:gid', (req, res, next) => {
   const nodeId = req.query.node;
-  if (typeof nodeId === 'string' && /^[0-9]+$/.test(nodeId) && !req.query.view) {
+  if (
+    typeof nodeId === 'string' &&
+    /^[0-9]+$/.test(nodeId) &&
+    !req.query.view
+  ) {
     return res.sendFile(path.join(__dirname, '..', 'public', 'node.html'));
   }
   next();
@@ -186,7 +226,10 @@ app.get('/g/:gid', (req, res, next) => {
 // before the query shape (old tabs, pasted chats, bookmarks) keep landing on
 // the same reading page.
 app.get('/g/:gid/n/:id', (req, res) => {
-  res.redirect(301, `/g/${encodeURIComponent(req.params.gid)}?node=${encodeURIComponent(req.params.id)}`);
+  res.redirect(
+    301,
+    `/g/${encodeURIComponent(req.params.gid)}?node=${encodeURIComponent(req.params.id)}`,
+  );
 });
 
 // SPA fallback: client-side routes like /g/:gid only exist in the frontend.

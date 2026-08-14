@@ -48,13 +48,18 @@ router.get('/agent_tokens', requireUser, async (req, res) => {
   res.json(await listTokens(req.user.id));
 });
 
-router.delete<{ id: string }>('/agent_tokens/:id', requireBrowserUser, async (req, res) => {
-  // requireBrowserUser already 401/403'd; this narrow is the handler-side proof.
-  if (!req.user) return res.status(401).json({ error: 'sign in required' });
-  const revoked = await revokeToken(req.params.id, req.user.id);
-  if (!revoked) return res.status(404).json({ error: 'not found or already revoked' });
-  res.json(revoked);
-});
+router.delete<{ id: string }>(
+  '/agent_tokens/:id',
+  requireBrowserUser,
+  async (req, res) => {
+    // requireBrowserUser already 401/403'd; this narrow is the handler-side proof.
+    if (!req.user) return res.status(401).json({ error: 'sign in required' });
+    const revoked = await revokeToken(req.params.id, req.user.id);
+    if (!revoked)
+      return res.status(404).json({ error: 'not found or already revoked' });
+    res.json(revoked);
+  },
+);
 
 // Per-user follow preferences. Anons can't store prefs server-side (no
 // stable user id) — they use localStorage on the client. So both endpoints
@@ -76,7 +81,9 @@ router.put('/prefs', requireUser, async (req, res) => {
   if (!req.user) return res.status(401).json({ error: 'sign in required' });
   const { agent_follow_default } = requestBody(req);
   if (typeof agent_follow_default !== 'boolean') {
-    return res.status(400).json({ error: 'agent_follow_default must be boolean' });
+    return res
+      .status(400)
+      .json({ error: 'agent_follow_default must be boolean' });
   }
   await pool.query(
     `INSERT INTO user_prefs (user_id, agent_follow_default, updated_at)

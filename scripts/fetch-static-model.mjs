@@ -59,7 +59,8 @@ const MANIFEST = {
   },
 };
 
-const sha256Buf = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
+const sha256Buf = (buf) =>
+  crypto.createHash('sha256').update(buf).digest('hex');
 
 async function sha256File(file) {
   // Streamed: model.safetensors is 125 MB and this runs on a 1-core, ~3 GB box.
@@ -92,7 +93,11 @@ function parseArgs(argv) {
     allowUnverified: false,
   };
   for (let i = 2; i < argv.length; i++) {
-    if (argv[i] === '--variants') args.variants = argv[++i].split(',').map((s) => s.trim()).filter(Boolean);
+    if (argv[i] === '--variants')
+      args.variants = argv[++i]
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
     else if (argv[i] === '--src') args.src = argv[++i];
     else if (argv[i] === '--allow-unverified') args.allowUnverified = true;
     else throw new Error(`unknown arg ${argv[i]}`);
@@ -106,11 +111,18 @@ async function download(url, dest, name, { allowUnverified }) {
     // half-replaced file on disk must not ride through to the artifacts just
     // because it exists and is non-empty. A bad cache is re-downloaded.
     try {
-      assertDigest(name, await sha256File(dest), fs.statSync(dest).size, allowUnverified);
+      assertDigest(
+        name,
+        await sha256File(dest),
+        fs.statSync(dest).size,
+        allowUnverified,
+      );
       console.log(`  cached (verified): ${dest}`);
       return;
     } catch (err) {
-      console.warn(`  cached ${name} failed verification — re-downloading. ${err.message}`);
+      console.warn(
+        `  cached ${name} failed verification — re-downloading. ${err.message}`,
+      );
       fs.rmSync(dest, { force: true });
     }
   }
@@ -123,7 +135,9 @@ async function download(url, dest, name, { allowUnverified }) {
   // valid cache by the size>0 check above.
   const declared = Number(res.headers.get('content-length'));
   if (Number.isFinite(declared) && declared > 0 && buf.length !== declared) {
-    throw new Error(`download truncated: got ${buf.length} of ${declared} bytes for ${url}`);
+    throw new Error(
+      `download truncated: got ${buf.length} of ${declared} bytes for ${url}`,
+    );
   }
   // Digest BEFORE the rename, so an artifact that fails the check never lands
   // at `dest` where the next run would treat it as a warm cache.
@@ -132,7 +146,9 @@ async function download(url, dest, name, { allowUnverified }) {
   const tmp = `${dest}.tmp`;
   fs.writeFileSync(tmp, buf);
   fs.renameSync(tmp, dest);
-  console.log(`  saved ${dest} (${(buf.length / 1e6).toFixed(1)} MB, sha256 ok)`);
+  console.log(
+    `  saved ${dest} (${(buf.length / 1e6).toFixed(1)} MB, sha256 ok)`,
+  );
 }
 
 /** Minimal safetensors reader for the single-tensor StaticEmbedding file. */
@@ -141,8 +157,12 @@ function readSafetensors(file) {
   const headerLen = Number(buf.readBigUInt64LE(0));
   const header = JSON.parse(buf.subarray(8, 8 + headerLen).toString('utf8'));
   const info = header['embedding.weight'];
-  if (!info) throw new Error(`embedding.weight not found; tensors: ${Object.keys(header).join(', ')}`);
-  if (info.dtype !== 'F32') throw new Error(`expected F32 tensor, got ${info.dtype}`);
+  if (!info)
+    throw new Error(
+      `embedding.weight not found; tensors: ${Object.keys(header).join(', ')}`,
+    );
+  if (info.dtype !== 'F32')
+    throw new Error(`expected F32 tensor, got ${info.dtype}`);
   const [vocabSize, dim] = info.shape;
   const [start, end] = info.data_offsets;
   const bytes = buf.subarray(8 + headerLen + start, 8 + headerLen + end);
@@ -162,7 +182,9 @@ function writeGtse(file, { mat, vocabSize, srcDim }, dim, dtype) {
     dtype,
   });
   fs.writeFileSync(file, buf);
-  console.log(`  wrote ${file} (${(fs.statSync(file).size / 1e6).toFixed(1)} MB)`);
+  console.log(
+    `  wrote ${file} (${(fs.statSync(file).size / 1e6).toFixed(1)} MB)`,
+  );
 }
 
 async function main() {
@@ -179,13 +201,31 @@ async function main() {
 
   console.log(`model: ${HF_MODEL} @ ${HF_REVISION}`);
   if (!args.src) {
-    await download(`${HF_BASE}/0_StaticEmbedding/model.safetensors`, stFile, 'model.safetensors', args);
-    await download(`${HF_BASE}/0_StaticEmbedding/tokenizer.json`, tokSrc, 'tokenizer.json', args);
+    await download(
+      `${HF_BASE}/0_StaticEmbedding/model.safetensors`,
+      stFile,
+      'model.safetensors',
+      args,
+    );
+    await download(
+      `${HF_BASE}/0_StaticEmbedding/tokenizer.json`,
+      tokSrc,
+      'tokenizer.json',
+      args,
+    );
   } else {
     // --src bypasses the download, so verify the supplied files here instead —
     // otherwise the flag would be a silent hole straight past the digest check.
-    for (const [file, name] of [[stFile, 'model.safetensors'], [tokSrc, 'tokenizer.json']]) {
-      assertDigest(name, await sha256File(file), fs.statSync(file).size, args.allowUnverified);
+    for (const [file, name] of [
+      [stFile, 'model.safetensors'],
+      [tokSrc, 'tokenizer.json'],
+    ]) {
+      assertDigest(
+        name,
+        await sha256File(file),
+        fs.statSync(file).size,
+        args.allowUnverified,
+      );
     }
     console.log(`  --src files verified against the pinned manifest`);
   }
@@ -198,13 +238,23 @@ async function main() {
 
   for (const variant of args.variants) {
     const m = variant.match(/^(int8|f32)-d(\d+)$/);
-    if (!m) throw new Error(`bad variant "${variant}" — expected e.g. int8-d256`);
+    if (!m)
+      throw new Error(`bad variant "${variant}" — expected e.g. int8-d256`);
     const dtype = m[1];
     const dim = Number(m[2]);
-    if (dim < 1 || dim > srcDim) throw new Error(`dim ${dim} out of range 1..${srcDim}`);
-    writeGtse(path.join(OUT_DIR, `${BASE_NAME}-${dtype}-d${dim}.gtse`), { mat, vocabSize, srcDim }, dim, dtype);
+    if (dim < 1 || dim > srcDim)
+      throw new Error(`dim ${dim} out of range 1..${srcDim}`);
+    writeGtse(
+      path.join(OUT_DIR, `${BASE_NAME}-${dtype}-d${dim}.gtse`),
+      { mat, vocabSize, srcDim },
+      dim,
+      dtype,
+    );
   }
   console.log('done');
 }
 
-main().catch((e) => { console.error(e); process.exit(1); });
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

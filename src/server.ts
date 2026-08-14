@@ -30,7 +30,9 @@ try {
 // first backfill can take seconds and the server must serve immediately
 // (lexical search answers regardless; dense fills in as the store catches up).
 try {
-  const provider = createEmbeddingProvider(configFromEnv().providers?.embedding ?? {});
+  const provider = createEmbeddingProvider(
+    configFromEnv().providers?.embedding ?? {},
+  );
   if (provider) {
     // EMBED_TASKS_PER_PASS (default 1): how many queued tasks to embed in one
     // provider.embed() call. Raise it on parallel/remote embedding backends
@@ -51,8 +53,14 @@ try {
 // the dense/rerank weights load).
 const warmT0 = performance.now();
 warmupDefaultService()
-  .then(() => console.log(`[search-warmup] models warm in ${Math.round(performance.now() - warmT0)}ms`))
-  .catch((err: unknown) => console.error('[search-warmup] failed —', errorMessage(err)));
+  .then(() =>
+    console.log(
+      `[search-warmup] models warm in ${Math.round(performance.now() - warmT0)}ms`,
+    ),
+  )
+  .catch((err: unknown) =>
+    console.error('[search-warmup] failed —', errorMessage(err)),
+  );
 
 app.listen(PORT, HOST, () => {
   console.log(`graphtask running on ${HOST}:${PORT}`);

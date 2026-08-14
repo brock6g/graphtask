@@ -44,7 +44,10 @@ function minmax(values: number[]): number[] {
  * map shape ({source,target,type}); ids are normalized to Number so seeds
  * (numbers) and edge endpoints compare cleanly. Returns { adj: Map<id,Set<id>> }.
  */
-export function buildAdjacency(edges: SearchEdge[], edgeTypes: readonly EdgeType[] | null = null): Map<number, Set<number>> {
+export function buildAdjacency(
+  edges: SearchEdge[],
+  edgeTypes: readonly EdgeType[] | null = null,
+): Map<number, Set<number>> {
   const adj = new Map<number, Set<number>>();
   const link = (a: number, b: number) => {
     if (!adj.has(a)) adj.set(a, new Set());
@@ -146,14 +149,18 @@ export function buildNeighborhood({
   if (nonSeed.length <= budgetForNonSeed) {
     // Everything fits. Order by proximity then degree so the body is still
     // sensibly ordered even when we keep all of it.
-    selectedNonSeed = nonSeed.sort((a, b) =>
-      (dist.get(a) ?? 0) - (dist.get(b) ?? 0)
-      || (adj.get(b)?.size || 0) - (adj.get(a)?.size || 0)
-      || a - b);
+    selectedNonSeed = nonSeed.sort(
+      (a, b) =>
+        (dist.get(a) ?? 0) - (dist.get(b) ?? 0) ||
+        (adj.get(b)?.size || 0) - (adj.get(a)?.size || 0) ||
+        a - b,
+    );
   } else {
     truncated = true;
     const proxRaw = nonSeed.map((id) => 1 / (1 + (dist.get(id) ?? 0)));
-    const relRaw = nonSeed.map((id) => (relevanceRank.has(id) ? 1 / (K + (relevanceRank.get(id) ?? 0) + 1) : 0));
+    const relRaw = nonSeed.map((id) =>
+      relevanceRank.has(id) ? 1 / (K + (relevanceRank.get(id) ?? 0) + 1) : 0,
+    );
     const proxN = minmax(proxRaw);
     const relN = minmax(relRaw);
     const scored = nonSeed.map((id, i) => ({
@@ -162,11 +169,13 @@ export function buildNeighborhood({
       dist: dist.get(id) ?? 0,
       degree: adj.get(id)?.size || 0,
     }));
-    scored.sort((a, b) =>
-      b.score - a.score
-      || a.dist - b.dist
-      || b.degree - a.degree
-      || a.id - b.id);
+    scored.sort(
+      (a, b) =>
+        b.score - a.score ||
+        a.dist - b.dist ||
+        b.degree - a.degree ||
+        a.id - b.id,
+    );
     selectedNonSeed = scored.slice(0, budgetForNonSeed).map((s) => s.id);
   }
 
@@ -189,7 +198,13 @@ export function buildNeighborhood({
     inducedEdges.push({ source: sv, target: tv, type });
   }
 
-  return { ids, dist, edges: inducedEdges, truncated, reachable: reachable.length };
+  return {
+    ids,
+    dist,
+    edges: inducedEdges,
+    truncated,
+    reachable: reachable.length,
+  };
 }
 
 export default { buildNeighborhood, buildAdjacency };

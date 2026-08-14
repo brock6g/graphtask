@@ -21,7 +21,10 @@ import { getJoiner } from './fusion.ts';
 import { SearchPipeline } from './pipeline.ts';
 import type { PipelineTimings } from './pipeline.ts';
 import { createLexicalRetriever } from './retrievers/lexical.ts';
-import { createDenseRetriever, createStoreDenseRetriever } from './retrievers/dense.ts';
+import {
+  createDenseRetriever,
+  createStoreDenseRetriever,
+} from './retrievers/dense.ts';
 import { createEmbeddingProvider } from './providers/embedding.ts';
 import type { JsonFetch } from './providers/http.ts';
 import { createRerankProvider } from './providers/rerank.ts';
@@ -30,7 +33,15 @@ import { createQueryRewriter } from './queryRewrite.ts';
 import type { QueryRewriter } from './queryRewrite.ts';
 import { createGraphExpander } from './postprocessors/graphExpand.ts';
 import { parseMarkdown } from '../markdown.ts';
-import type { Candidate, Doc, EmbeddingProvider, Postprocessor, RerankProvider, Retriever, SearchContext } from './types.ts';
+import type {
+  Candidate,
+  Doc,
+  EmbeddingProvider,
+  Postprocessor,
+  RerankProvider,
+  Retriever,
+  SearchContext,
+} from './types.ts';
 import type { PostprocessorName, RetrieverName } from './types.ts';
 
 // Injected dependencies: a caller may pre-supply providers (tests inject
@@ -55,7 +66,10 @@ interface StageDeps extends SearchDeps {
   rerankProvider: RerankProvider | null;
 }
 
-type RetrieverFactory = (deps: StageDeps, config: SearchConfig) => Retriever | null;
+type RetrieverFactory = (
+  deps: StageDeps,
+  config: SearchConfig,
+) => Retriever | null;
 
 const RETRIEVER_FACTORIES = {
   lexical: (deps: StageDeps, config: SearchConfig): Retriever | null =>
@@ -76,13 +90,18 @@ const RETRIEVER_FACTORIES = {
           provider: deps.embeddingProvider,
           queryPrefix,
           // #226: ANN chunk-pool size, decoupled from the node top-K.
-          ...(config?.dense?.chunkTopK ? { chunkTopK: config.dense.chunkTopK } : {}),
+          ...(config?.dense?.chunkTopK
+            ? { chunkTopK: config.dense.chunkTopK }
+            : {}),
         })
       : createDenseRetriever({ provider: deps.embeddingProvider, queryPrefix });
   },
 } satisfies Record<RetrieverName, RetrieverFactory>;
 
-type PostprocessorFactory = (deps: StageDeps, config: SearchConfig) => Postprocessor | null;
+type PostprocessorFactory = (
+  deps: StageDeps,
+  config: SearchConfig,
+) => Postprocessor | null;
 
 const POSTPROCESSOR_FACTORIES = {
   // Phase 3 recall lever — k-hop BFS over `edges` (SQL/in-memory, no model).
@@ -101,9 +120,15 @@ const POSTPROCESSOR_FACTORIES = {
     if (!deps.rerankProvider) return null;
     return createReranker({
       provider: deps.rerankProvider,
-      ...(config.providers?.rerank?.topM !== undefined ? { topM: config.providers.rerank.topM } : {}),
-      ...(config.providers?.rerank?.maxChars !== undefined ? { maxChars: config.providers.rerank.maxChars } : {}),
-      ...(config.providers?.rerank?.input !== undefined ? { input: config.providers.rerank.input } : {}),
+      ...(config.providers?.rerank?.topM !== undefined
+        ? { topM: config.providers.rerank.topM }
+        : {}),
+      ...(config.providers?.rerank?.maxChars !== undefined
+        ? { maxChars: config.providers.rerank.maxChars }
+        : {}),
+      ...(config.providers?.rerank?.input !== undefined
+        ? { input: config.providers.rerank.input }
+        : {}),
     });
   },
 } satisfies Record<PostprocessorName, PostprocessorFactory>;
@@ -113,14 +138,21 @@ const POSTPROCESSOR_FACTORIES = {
  * stages that a phase hasn't implemented yet resolve to null and are dropped
  * (graceful), so a config naming `dense` today simply runs lexical-only.
  */
-export function assemblePipeline(config: SearchConfig, deps: SearchDeps = {}): SearchPipeline {
+export function assemblePipeline(
+  config: SearchConfig,
+  deps: SearchDeps = {},
+): SearchPipeline {
   // Adapters from config: build the embedding provider once and inject it so
   // the dense factory (and later the rerank postprocessor) just consume it.
   // A caller can pre-supply deps.embeddingProvider (tests inject a fake one).
   const stageDeps: StageDeps = {
     ...deps,
-    embeddingProvider: deps.embeddingProvider ?? createEmbeddingProvider(config.providers?.embedding || {}, deps),
-    rerankProvider: deps.rerankProvider ?? createRerankProvider(config.providers?.rerank || {}, deps),
+    embeddingProvider:
+      deps.embeddingProvider ??
+      createEmbeddingProvider(config.providers?.embedding || {}, deps),
+    rerankProvider:
+      deps.rerankProvider ??
+      createRerankProvider(config.providers?.rerank || {}, deps),
   };
 
   const retrievers = config.retrievers
@@ -128,7 +160,9 @@ export function assemblePipeline(config: SearchConfig, deps: SearchDeps = {}): S
     .filter((r): r is Retriever => r !== null);
   if (retrievers.length === 0) {
     // Never leave the pipeline legless: lexical is the always-on floor.
-    retrievers.push(createLexicalRetriever({ ranker: config?.lexical?.ranker }));
+    retrievers.push(
+      createLexicalRetriever({ ranker: config?.lexical?.ranker }),
+    );
   }
 
   const postprocessors = config.postprocessors
@@ -156,11 +190,19 @@ export type CorpusDoc = Doc & { gid: string };
  * lexical ranker's tie-break parses it with `new Date(...)` either way, and
  * the Doc contract keeps the supported scalar types (string | number).
  */
-export async function loadCorpus(pool: Pool, gid: string | readonly string[]): Promise<CorpusDoc[]> {
+export async function loadCorpus(
+  pool: Pool,
+  gid: string | readonly string[],
+): Promise<CorpusDoc[]> {
   // One graph or a set of graphs (cross-graph search). Docs carry `gid` so
   // multi-graph callers can attribute each hit back to its graph.
   const gids = Array.isArray(gid) ? gid : [gid];
-  const { rows } = await pool.query<{ id: number; graph_id: string; content: string; created_at: Date | null }>(
+  const { rows } = await pool.query<{
+    id: number;
+    graph_id: string;
+    content: string;
+    created_at: Date | null;
+  }>(
     'SELECT id, graph_id, content, created_at FROM tasks WHERE graph_id = ANY($1)',
     [gids],
   );
@@ -172,7 +214,9 @@ export async function loadCorpus(pool: Pool, gid: string | readonly string[]): P
       title: meta.title != null ? String(meta.title) : '',
       description: meta.description != null ? String(meta.description) : '',
       body: body || '',
-      ...(row.created_at != null ? { createdAt: row.created_at.toISOString() } : {}),
+      ...(row.created_at != null
+        ? { createdAt: row.created_at.toISOString() }
+        : {}),
     };
   });
 }
@@ -183,19 +227,28 @@ export interface SearchServiceOpts {
   deps?: SearchDeps;
 }
 
-export type SearchResult = { candidates: Candidate[]; timings: PipelineTimings };
+export type SearchResult = {
+  candidates: Candidate[];
+  timings: PipelineTimings;
+};
 
 export class SearchService {
   config: SearchConfig;
   pool: Pool | undefined;
-  providers: { embedding: EmbeddingProvider | null; rerank: RerankProvider | null };
+  providers: {
+    embedding: EmbeddingProvider | null;
+    rerank: RerankProvider | null;
+  };
   queryRewriter: QueryRewriter | null;
   pipeline: SearchPipeline;
 
   constructor({ config, pool, deps = {} }: SearchServiceOpts = {}) {
     const { config: validated, errors } = validateConfig(config);
     if (errors.length) {
-      throw new SearchConfigError(`invalid search config: ${errors.join('; ')}`, errors);
+      throw new SearchConfigError(
+        `invalid search config: ${errors.join('; ')}`,
+        errors,
+      );
     }
     this.config = validated;
     this.pool = pool;
@@ -204,12 +257,18 @@ export class SearchService {
     // provider holds an ONNX model in process memory, and a second copy OOMs
     // the box (#436 incident). Callers may still pre-supply either via deps.
     this.providers = {
-      embedding: deps.embeddingProvider ?? createEmbeddingProvider(validated.providers?.embedding || {}, deps),
-      rerank: deps.rerankProvider ?? createRerankProvider(validated.providers?.rerank || {}, deps),
+      embedding:
+        deps.embeddingProvider ??
+        createEmbeddingProvider(validated.providers?.embedding || {}, deps),
+      rerank:
+        deps.rerankProvider ??
+        createRerankProvider(validated.providers?.rerank || {}, deps),
     };
     // Optional pre-retrieval query rewriter (#436/E11). null unless configured.
     // Tests/eval inject deps.queryRewriter; production builds it from config.
-    this.queryRewriter = deps.queryRewriter ?? createQueryRewriter(validated.queryRewrite || {}, deps);
+    this.queryRewriter =
+      deps.queryRewriter ??
+      createQueryRewriter(validated.queryRewrite || {}, deps);
     this.pipeline = assemblePipeline(validated, {
       ...(pool ? { pool } : {}),
       ...deps,
@@ -242,7 +301,9 @@ export class SearchService {
     if (!corpus) {
       const scope = ctx.gids && ctx.gids.length ? ctx.gids : ctx.gid;
       if (!this.pool || !scope) {
-        throw new Error('SearchService.search needs either ctx.corpus or (pool + ctx.gid/gids)');
+        throw new Error(
+          'SearchService.search needs either ctx.corpus or (pool + ctx.gid/gids)',
+        );
       }
       corpus = await loadCorpus(this.pool, scope);
       corpusFromStore = true;

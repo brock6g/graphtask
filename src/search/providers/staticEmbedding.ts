@@ -27,7 +27,12 @@ import type { EmbeddingProvider } from '../types.ts';
 import { createWordPieceTokenizer } from './wordpiece.ts';
 import type { WordPieceTokenizer } from './wordpiece.ts';
 
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+const REPO_ROOT = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '..',
+  '..',
+  '..',
+);
 const DEFAULT_DIR = path.join(REPO_ROOT, 'models', 'static');
 export const DEFAULT_STATIC_MODEL = 'static-retrieval-mrl-en-v1-int8-d256';
 
@@ -73,8 +78,20 @@ export interface BuildGtseOpts {
  *
  * `dim ≤ srcDim` slices each row's prefix (MRL truncation).
  */
-export function buildGtse(mat: Float32Array, { model, sourceModel = '', vocabSize, srcDim, dim, dtype, tokenizer = 'tokenizer.json' }: BuildGtseOpts): Buffer {
-  if (!Number.isInteger(dim) || dim < 1 || dim > srcDim) throw new Error(`dim ${dim} out of range 1..${srcDim}`);
+export function buildGtse(
+  mat: Float32Array,
+  {
+    model,
+    sourceModel = '',
+    vocabSize,
+    srcDim,
+    dim,
+    dtype,
+    tokenizer = 'tokenizer.json',
+  }: BuildGtseOpts,
+): Buffer {
+  if (!Number.isInteger(dim) || dim < 1 || dim > srcDim)
+    throw new Error(`dim ${dim} out of range 1..${srcDim}`);
   const header: GtseHeader = {
     format: 'GTSE1',
     model,
@@ -109,12 +126,14 @@ export function buildGtse(mat: Float32Array, { model, sourceModel = '', vocabSiz
       const scale = absmax > 0 ? absmax / 127 : 1;
       scales[r] = scale;
       const dst = r * dim;
-      for (let j = 0; j < dim; j++) q[dst + j] = Math.round(mat[src + j] / scale);
+      for (let j = 0; j < dim; j++)
+        q[dst + j] = Math.round(mat[src + j] / scale);
     }
     parts.push(Buffer.from(scales.buffer), Buffer.from(q.buffer));
   } else if (dtype === 'f32') {
     const out = new Float32Array(vocabSize * dim);
-    for (let r = 0; r < vocabSize; r++) out.set(mat.subarray(r * srcDim, r * srcDim + dim), r * dim);
+    for (let r = 0; r < vocabSize; r++)
+      out.set(mat.subarray(r * srcDim, r * srcDim + dim), r * dim);
     parts.push(Buffer.from(out.buffer));
   } else {
     throw new Error(`unknown dtype ${dtype}`);
@@ -128,7 +147,9 @@ export function parseGtse(buf: Buffer): GtseArtifact {
     throw new Error('not a GTSE1 artifact (bad magic)');
   }
   const headerLen = buf.readUInt32LE(6);
-  const header: GtseHeader = JSON.parse(buf.subarray(10, 10 + headerLen).toString('utf8'));
+  const header: GtseHeader = JSON.parse(
+    buf.subarray(10, 10 + headerLen).toString('utf8'),
+  );
   const { vocabSize, dim } = header;
   let off = 10 + headerLen;
 
@@ -137,9 +158,11 @@ export function parseGtse(buf: Buffer): GtseArtifact {
   // zero-filling the matrix tail — and serve silently wrong embeddings under
   // a valid modelId. Fail loudly and actionably instead.
   const expected =
-    header.dtype === 'int8' ? off + vocabSize * 4 + vocabSize * dim
-    : header.dtype === 'f32' ? off + vocabSize * dim * 4
-    : null;
+    header.dtype === 'int8'
+      ? off + vocabSize * 4 + vocabSize * dim
+      : header.dtype === 'f32'
+        ? off + vocabSize * dim * 4
+        : null;
   if (expected !== null && buf.length !== expected) {
     throw new Error(
       `truncated/corrupt GTSE artifact: have ${buf.length} bytes, expected ${expected} — re-run: node scripts/fetch-static-model.mjs`,
@@ -148,7 +171,8 @@ export function parseGtse(buf: Buffer): GtseArtifact {
 
   if (header.dtype === 'int8') {
     const scales = new Float32Array(vocabSize);
-    for (let i = 0; i < vocabSize; i++) scales[i] = buf.readFloatLE(off + i * 4);
+    for (let i = 0; i < vocabSize; i++)
+      scales[i] = buf.readFloatLE(off + i * 4);
     off += vocabSize * 4;
     const data = new Int8Array(vocabSize * dim);
     // Int8Array copy is byte-for-byte; Buffer.copy handles pool offsets.
@@ -157,7 +181,8 @@ export function parseGtse(buf: Buffer): GtseArtifact {
   }
   if (header.dtype === 'f32') {
     const data = new Float32Array(vocabSize * dim);
-    for (let i = 0; i < data.length; i++) data[i] = buf.readFloatLE(off + i * 4);
+    for (let i = 0; i < data.length; i++)
+      data[i] = buf.readFloatLE(off + i * 4);
     return { header, scales: null, data };
   }
   throw new Error(`unknown GTSE dtype "${header.dtype}"`);
@@ -177,11 +202,15 @@ type LoadedModel = GtseArtifact & { tokenizer: WordPieceTokenizer };
 /**
  * @returns {EmbeddingProvider}
  */
-export function createStaticEmbeddingProvider(cfg: StaticEmbeddingConfig = {}): EmbeddingProvider {
+export function createStaticEmbeddingProvider(
+  cfg: StaticEmbeddingConfig = {},
+): EmbeddingProvider {
   const dir = cfg.staticDir || DEFAULT_DIR;
   const name = cfg.model || DEFAULT_STATIC_MODEL;
   const batchSize = cfg.batchSize ?? 64;
-  const artifactPath = name.endsWith('.gtse') ? path.resolve(dir, name) : path.join(dir, `${name}.gtse`);
+  const artifactPath = name.endsWith('.gtse')
+    ? path.resolve(dir, name)
+    : path.join(dir, `${name}.gtse`);
 
   let resolvedDim: number | null = null;
   let modelId = name.replace(/\.gtse$/, '');
@@ -196,11 +225,17 @@ export function createStaticEmbeddingProvider(cfg: StaticEmbeddingConfig = {}): 
         } catch (err) {
           throw new Error(
             `static embedding artifact not found at ${artifactPath} — run: node scripts/fetch-static-model.mjs (${errorMessage(err)})`,
+            { cause: err },
           );
         }
         const artifact = parseGtse(buf);
-        const tokPath = path.join(path.dirname(artifactPath), artifact.header.tokenizer || 'tokenizer.json');
-        const tokenizer = createWordPieceTokenizer(JSON.parse(await fs.promises.readFile(tokPath, 'utf8')));
+        const tokPath = path.join(
+          path.dirname(artifactPath),
+          artifact.header.tokenizer || 'tokenizer.json',
+        );
+        const tokenizer = createWordPieceTokenizer(
+          JSON.parse(await fs.promises.readFile(tokPath, 'utf8')),
+        );
         if (tokenizer.vocabSize !== artifact.header.vocabSize) {
           throw new Error(
             `tokenizer vocab (${tokenizer.vocabSize}) does not match artifact vocab (${artifact.header.vocabSize})`,
@@ -212,7 +247,9 @@ export function createStaticEmbeddingProvider(cfg: StaticEmbeddingConfig = {}): 
       })();
       // A failed load must not be cached forever (artifact may get fetched
       // between attempts) — reset so the next embed() retries.
-      loadPromise.catch(() => { loadPromise = null; });
+      loadPromise.catch(() => {
+        loadPromise = null;
+      });
     }
     return loadPromise;
   }
@@ -243,16 +280,21 @@ export function createStaticEmbeddingProvider(cfg: StaticEmbeddingConfig = {}): 
       norm += acc[j] * acc[j];
     }
     norm = Math.sqrt(norm) || 1; // zero-safe
-    const out = new Array<number>(dim);
+    const out = Array.from<number>({ length: dim });
     for (let j = 0; j < dim; j++) out[j] = acc[j] / norm;
     return out;
   }
 
   return {
-    get modelId() { return modelId; },
-    get dim() { return resolvedDim; },
+    get modelId() {
+      return modelId;
+    },
+    get dim() {
+      return resolvedDim;
+    },
     async embed(texts) {
-      if (!Array.isArray(texts)) throw new Error('embed(texts) expects an array of strings');
+      if (!Array.isArray(texts))
+        throw new Error('embed(texts) expects an array of strings');
       if (texts.length === 0) return [];
       const model = await load();
       // Yield to the event loop between slices: embedding is a synchronous
@@ -260,12 +302,18 @@ export function createStaticEmbeddingProvider(cfg: StaticEmbeddingConfig = {}): 
       // otherwise stall the server for the whole pass.
       const out: number[][] = [];
       for (let i = 0; i < texts.length; i += batchSize) {
-        for (const t of texts.slice(i, i + batchSize)) out.push(embedOne(model, t));
-        if (i + batchSize < texts.length) await new Promise((r) => setImmediate(r));
+        for (const t of texts.slice(i, i + batchSize))
+          out.push(embedOne(model, t));
+        if (i + batchSize < texts.length)
+          await new Promise((r) => setImmediate(r));
       }
       return out;
     },
   };
 }
 
-export default { createStaticEmbeddingProvider, parseGtse, DEFAULT_STATIC_MODEL };
+export default {
+  createStaticEmbeddingProvider,
+  parseGtse,
+  DEFAULT_STATIC_MODEL,
+};

@@ -29,7 +29,11 @@ interface RefreshQueueRow {
   graph_updated_at: Date;
 }
 
-async function listForViewer(req: Request, res: Response, onlyDue: boolean): Promise<void> {
+async function listForViewer(
+  req: Request,
+  res: Response,
+  onlyDue: boolean,
+): Promise<void> {
   res.set('Cache-Control', 'no-store');
   if (!req.user) {
     res.json([]);
@@ -52,6 +56,8 @@ async function listForViewer(req: Request, res: Response, onlyDue: boolean): Pro
 }
 
 router.get('/', (req, res, next) => listForViewer(req, res, false).catch(next));
-router.get('/due', (req, res, next) => listForViewer(req, res, true).catch(next));
+router.get('/due', (req, res, next) =>
+  listForViewer(req, res, true).catch(next),
+);
 
 export default router;

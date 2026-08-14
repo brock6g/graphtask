@@ -72,15 +72,29 @@ export interface BertNormalizerOpts {
  * handle_chinese_chars → strip_accents (defaulting to the lowercase flag when
  * null) → lowercase.
  */
-export function bertNormalize(text: string, { cleanText = true, handleChineseChars = true, stripAccents = null, lowercase = true }: BertNormalizerOpts = {}): string {
+export function bertNormalize(
+  text: string,
+  {
+    cleanText = true,
+    handleChineseChars = true,
+    stripAccents = null,
+    lowercase = true,
+  }: BertNormalizerOpts = {},
+): string {
   let out = '';
   for (const ch of text) {
     const cp = ch.codePointAt(0) ?? 0;
     if (cleanText) {
       if (cp === 0 || cp === 0xfffd || isControl(cp)) continue;
-      if (isWhitespace(cp)) { out += ' '; continue; }
+      if (isWhitespace(cp)) {
+        out += ' ';
+        continue;
+      }
     }
-    if (handleChineseChars && isChineseChar(cp)) { out += ` ${ch} `; continue; }
+    if (handleChineseChars && isChineseChar(cp)) {
+      out += ` ${ch} `;
+      continue;
+    }
     out += ch;
   }
   const doStrip = stripAccents === null ? lowercase : stripAccents;
@@ -100,9 +114,15 @@ export function bertPreTokenize(normalized: string): string[] {
   for (const ch of normalized) {
     const cp = ch.codePointAt(0) ?? 0;
     if (isWhitespace(cp)) {
-      if (current) { words.push(current); current = ''; }
+      if (current) {
+        words.push(current);
+        current = '';
+      }
     } else if (isPunctuation(cp)) {
-      if (current) { words.push(current); current = ''; }
+      if (current) {
+        words.push(current);
+        current = '';
+      }
       words.push(ch);
     } else {
       current += ch;
@@ -121,57 +141,90 @@ export interface WordPieceTokenizer {
  * Build a tokenizer from a parsed tokenizer.json. Returns { encode } where
  * encode(text) → Uint32Array of token ids (no special tokens — see header).
  */
-export function createWordPieceTokenizer(tokenizerJson: unknown): WordPieceTokenizer {
+export function createWordPieceTokenizer(
+  tokenizerJson: unknown,
+): WordPieceTokenizer {
   const model = isRecord(tokenizerJson) ? tokenizerJson.model : null;
   const spec = isRecord(model) ? model : null;
   if (!spec || spec.type !== 'WordPiece') {
-    throw new Error(`unsupported tokenizer model type "${spec?.type}" — expected WordPiece`);
+    throw new Error(
+      `unsupported tokenizer model type "${spec?.type}" — expected WordPiece`,
+    );
   }
   const vocabEntries = isRecord(spec.vocab) ? Object.entries(spec.vocab) : [];
   const vocab = new Map<string, number>();
   for (const [token, id] of vocabEntries) {
     if (typeof id === 'number') vocab.set(token, id);
   }
-  const unkToken = typeof spec.unk_token === 'string' ? spec.unk_token : '[UNK]';
+  const unkToken =
+    typeof spec.unk_token === 'string' ? spec.unk_token : '[UNK]';
   const unk = vocab.get(unkToken);
-  if (unk === undefined) throw new Error('tokenizer vocab is missing the unk token');
+  if (unk === undefined)
+    throw new Error('tokenizer vocab is missing the unk token');
   // Separate const so the narrowed type reaches the nested wordPiece closure.
   const unkId: number = unk;
-  const prefix = typeof spec.continuing_subword_prefix === 'string' ? spec.continuing_subword_prefix : '##';
-  const maxChars = typeof spec.max_input_chars_per_word === 'number' ? spec.max_input_chars_per_word : 100;
+  const prefix =
+    typeof spec.continuing_subword_prefix === 'string'
+      ? spec.continuing_subword_prefix
+      : '##';
+  const maxChars =
+    typeof spec.max_input_chars_per_word === 'number'
+      ? spec.max_input_chars_per_word
+      : 100;
 
-  const norm = isRecord(tokenizerJson) && isRecord(tokenizerJson.normalizer) ? tokenizerJson.normalizer : {};
+  const norm =
+    isRecord(tokenizerJson) && isRecord(tokenizerJson.normalizer)
+      ? tokenizerJson.normalizer
+      : {};
   if (norm.type && norm.type !== 'BertNormalizer') {
-    throw new Error(`unsupported normalizer "${norm.type}" — expected BertNormalizer`);
+    throw new Error(
+      `unsupported normalizer "${norm.type}" — expected BertNormalizer`,
+    );
   }
   const normOpts: BertNormalizerOpts = {
     cleanText: norm.clean_text !== false,
     handleChineseChars: norm.handle_chinese_chars !== false,
-    stripAccents: typeof norm.strip_accents === 'boolean' ? norm.strip_accents : null,
+    stripAccents:
+      typeof norm.strip_accents === 'boolean' ? norm.strip_accents : null,
     lowercase: norm.lowercase !== false,
   };
-  const pre = isRecord(tokenizerJson) && isRecord(tokenizerJson.pre_tokenizer) ? tokenizerJson.pre_tokenizer : {};
+  const pre =
+    isRecord(tokenizerJson) && isRecord(tokenizerJson.pre_tokenizer)
+      ? tokenizerJson.pre_tokenizer
+      : {};
   if (pre.type && pre.type !== 'BertPreTokenizer') {
-    throw new Error(`unsupported pre_tokenizer "${pre.type}" — expected BertPreTokenizer`);
+    throw new Error(
+      `unsupported pre_tokenizer "${pre.type}" — expected BertPreTokenizer`,
+    );
   }
 
   // Greedy longest-match-first over code points (HF counts chars, not UTF-16
   // units — Array.from splits surrogate pairs correctly).
   function wordPiece(word: string, out: number[]) {
     const chars = Array.from(word);
-    if (chars.length > maxChars) { out.push(unkId); return; }
+    if (chars.length > maxChars) {
+      out.push(unkId);
+      return;
+    }
     const pieces: number[] = [];
     let start = 0;
     while (start < chars.length) {
       let end = chars.length;
       let id: number | undefined;
       while (end > start) {
-        const sub = (start > 0 ? prefix : '') + chars.slice(start, end).join('');
+        const sub =
+          (start > 0 ? prefix : '') + chars.slice(start, end).join('');
         const found = vocab.get(sub);
-        if (found !== undefined) { id = found; break; }
+        if (found !== undefined) {
+          id = found;
+          break;
+        }
         end--;
       }
-      if (id === undefined) { out.push(unkId); return; } // whole word → UNK
+      if (id === undefined) {
+        out.push(unkId);
+        return;
+      } // whole word → UNK
       pieces.push(id);
       start = end;
     }
@@ -182,7 +235,8 @@ export function createWordPieceTokenizer(tokenizerJson: unknown): WordPieceToken
     vocabSize: vocab.size,
     encode(text) {
       const ids: number[] = [];
-      for (const word of bertPreTokenize(bertNormalize(text, normOpts))) wordPiece(word, ids);
+      for (const word of bertPreTokenize(bertNormalize(text, normOpts)))
+        wordPiece(word, ids);
       return Uint32Array.from(ids);
     },
   };

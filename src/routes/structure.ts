@@ -12,7 +12,11 @@
 
 import { Router } from 'express';
 import pool from '../db.ts';
-import { derivePlanRegions, ALL_PURPOSES, DEFAULT_PURPOSES } from '../planRegions.ts';
+import {
+  derivePlanRegions,
+  ALL_PURPOSES,
+  DEFAULT_PURPOSES,
+} from '../planRegions.ts';
 import type { PlanPurpose } from '../planRegions.ts';
 import { requestBody } from '../http/requestBody.ts';
 import type { EdgePurpose } from '../edgePurpose.ts';
@@ -32,7 +36,9 @@ router.post<{ gid: string }>('/', async (req, res, next) => {
   let purposes: readonly PlanPurpose[] = DEFAULT_PURPOSES;
   if (b.purposes !== undefined && b.purposes !== null) {
     if (!Array.isArray(b.purposes) || b.purposes.length === 0) {
-      return res.status(400).json({ error: 'purposes must be a non-empty array' });
+      return res
+        .status(400)
+        .json({ error: 'purposes must be a non-empty array' });
     }
     const valid = b.purposes.filter(isPlanPurpose);
     if (valid.length !== b.purposes.length) {
@@ -52,7 +58,9 @@ router.post<{ gid: string }>('/', async (req, res, next) => {
       b.minRegionSize < lo ||
       b.minRegionSize > hi
     ) {
-      return res.status(400).json({ error: `minRegionSize must be an integer in [${lo}, ${hi}]` });
+      return res
+        .status(400)
+        .json({ error: `minRegionSize must be an integer in [${lo}, ${hi}]` });
     }
     minRegionSize = b.minRegionSize;
   }
@@ -74,12 +82,18 @@ router.post<{ gid: string }>('/', async (req, res, next) => {
     // ALL edges: planRegions filters by `purposes` for region-building but needs
     // the full `required for` set to compute readiness honestly (a prerequisite
     // in another region still blocks).
-    const { rows: edges } = await pool.query<{ source_id: number; target_id: number; purpose: EdgePurpose }>(
-      'SELECT source_id, target_id, purpose FROM edges WHERE graph_id = $1',
-      [gid],
-    );
+    const { rows: edges } = await pool.query<{
+      source_id: number;
+      target_id: number;
+      purpose: EdgePurpose;
+    }>('SELECT source_id, target_id, purpose FROM edges WHERE graph_id = $1', [
+      gid,
+    ]);
 
-    const result = derivePlanRegions({ nodes, edges }, { purposes, minRegionSize });
+    const result = derivePlanRegions(
+      { nodes, edges },
+      { purposes, minRegionSize },
+    );
     res.json(result);
   } catch (err) {
     next(err);

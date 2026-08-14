@@ -8,7 +8,13 @@
 // access.js read directly off the row.
 import type { Request, Response, NextFunction } from 'express';
 import * as presence from '../presence.ts';
-import { canEdit, canManage, canRead, loadGraph, loadMembership } from './access.ts';
+import {
+  canEdit,
+  canManage,
+  canRead,
+  loadGraph,
+  loadMembership,
+} from './access.ts';
 import { resolveAgentName } from '../writerName.ts';
 import type { GraphMemberRow, GraphRow, UserRow } from '../db/rows.ts';
 
@@ -20,7 +26,11 @@ type GuardCheck = (
   member: GraphMemberRow | null,
 ) => boolean;
 
-const CHECKS: Record<GuardLevel, GuardCheck> = { read: canRead, edit: canEdit, manage: canManage };
+const CHECKS: Record<GuardLevel, GuardCheck> = {
+  read: canRead,
+  edit: canEdit,
+  manage: canManage,
+};
 
 export function requireGraph(level: GuardLevel) {
   const check = CHECKS[level];
@@ -66,9 +76,10 @@ export function requireGraph(level: GuardLevel) {
       // git author and is wrong on shared repos. Humans pass through unchanged:
       // the browser owns its identity (Clerk name / rename modal / email), and
       // this touch fires for human writes too, so we must not override them.
-      const name = req.writer.type === 'agent'
-        ? resolveAgentName({ user: req.user, clientName: req.writer.name })
-        : req.writer.name;
+      const name =
+        req.writer.type === 'agent'
+          ? resolveAgentName({ user: req.user, clientName: req.writer.name })
+          : req.writer.name;
       presence.touch(
         graph.id,
         req.writer.id,
@@ -86,7 +97,11 @@ export function requireGraph(level: GuardLevel) {
 // off req.user and enforce the ACL in one pass. Handlers still narrow
 // `req.user` themselves (TS closures lose the middleware's narrowing); the
 // middleware is the router-level gate.
-export function requireUser(req: Request, res: Response, next: NextFunction): void {
+export function requireUser(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): void {
   if (!req.user) {
     res.status(401).json({ error: 'sign in required' });
     return;
@@ -97,7 +112,11 @@ export function requireUser(req: Request, res: Response, next: NextFunction): vo
 // Browser-session guard for credential-management routes: an agent token can
 // NOT mint new tokens or revoke peers (a leaked token's blast radius stays
 // limited to graph access, not credential escalation).
-export function requireBrowserUser(req: Request, res: Response, next: NextFunction): void {
+export function requireBrowserUser(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): void {
   if (!req.user) {
     res.status(401).json({ error: 'sign in required' });
     return;

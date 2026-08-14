@@ -16,7 +16,11 @@ import { addPending, removePending } from '../auth/pending_members.ts';
 import { broadcastGraphEvent } from '../sse.ts';
 import { graphContext } from '../http/graphContext.ts';
 import { requestBody } from '../http/requestBody.ts';
-import type { GraphMemberRow, MemberRole, PendingMemberRow } from '../db/rows.ts';
+import type {
+  GraphMemberRow,
+  MemberRole,
+  PendingMemberRow,
+} from '../db/rows.ts';
 
 const router = Router({ mergeParams: true });
 
@@ -64,7 +68,9 @@ router.get('/', requireGraph('read'), async (req, res) => {
 router.post('/', requireGraph('manage'), async (req, res) => {
   const { graph } = graphContext(req);
   const b = requestBody(req);
-  const email = String(b.email || '').trim().toLowerCase();
+  const email = String(b.email || '')
+    .trim()
+    .toLowerCase();
   const role = b.role;
   if (!email || !EMAIL_RE.test(email)) {
     return res.status(400).json({ error: 'valid email is required' });
@@ -75,7 +81,9 @@ router.post('/', requireGraph('manage'), async (req, res) => {
     });
   }
   if (email === (req.user?.email || '').toLowerCase()) {
-    return res.status(400).json({ error: "you're already the owner — no need to invite yourself" });
+    return res
+      .status(400)
+      .json({ error: "you're already the owner — no need to invite yourself" });
   }
 
   // Existing user? Promote directly.
@@ -104,35 +112,49 @@ router.post('/', requireGraph('manage'), async (req, res) => {
 });
 
 // DELETE /:userId — kick a real member. Refuses to drop the owner.
-router.delete<{ userId: string }>('/:userId', requireGraph('manage'), async (req, res) => {
-  const { graph } = graphContext(req);
-  if (req.params.userId === graph.owner_user_id) {
-    return res.status(400).json({ error: 'cannot remove the graph owner' });
-  }
-  const r = await pool.query<GraphMemberRow>(
-    'DELETE FROM graph_members WHERE graph_id = $1 AND user_id = $2 RETURNING *',
-    [graph.id, req.params.userId],
-  );
-  if (r.rows.length === 0) return res.status(404).json({ error: 'not a member' });
-  // Push an SSE frame so the kicked member's live browser refetches and
-  // hits the new 403 path immediately rather than waiting for their next
-  // interaction. graph_members has no DB trigger, so notify directly here.
-  broadcastGraphEvent(graph.id, {
-    graph_id: graph.id,
-    kind: 'members',
-    op: 'DELETE',
-    user_id: req.params.userId,
-  });
-  res.json({ removed: r.rows[0] });
-});
+router.delete<{ userId: string }>(
+  '/:userId',
+  requireGraph('manage'),
+  async (req, res) => {
+    const { graph } = graphContext(req);
+    if (req.params.userId === graph.owner_user_id) {
+      return res.status(400).json({ error: 'cannot remove the graph owner' });
+    }
+    const r = await pool.query<GraphMemberRow>(
+      'DELETE FROM graph_members WHERE graph_id = $1 AND user_id = $2 RETURNING *',
+      [graph.id, req.params.userId],
+    );
+    if (r.rows.length === 0)
+      return res.status(404).json({ error: 'not a member' });
+    // Push an SSE frame so the kicked member's live browser refetches and
+    // hits the new 403 path immediately rather than waiting for their next
+    // interaction. graph_members has no DB trigger, so notify directly here.
+    broadcastGraphEvent(graph.id, {
+      graph_id: graph.id,
+      kind: 'members',
+      op: 'DELETE',
+      user_id: req.params.userId,
+    });
+    res.json({ removed: r.rows[0] });
+  },
+);
 
 // DELETE /pending/:email — cancel an invite that hasn't been claimed yet.
-router.delete<{ email: string }>('/pending/:email', requireGraph('manage'), async (req, res) => {
-  const { graph } = graphContext(req);
-  const email = decodeURIComponent(req.params.email || '').trim().toLowerCase();
-  const removed = await removePending(graph.id, email);
-  if (!removed) return res.status(404).json({ error: 'no pending invite for that email' });
-  res.json({ removed });
-});
+router.delete<{ email: string }>(
+  '/pending/:email',
+  requireGraph('manage'),
+  async (req, res) => {
+    const { graph } = graphContext(req);
+    const email = decodeURIComponent(req.params.email || '')
+      .trim()
+      .toLowerCase();
+    const removed = await removePending(graph.id, email);
+    if (!removed)
+      return res
+        .status(404)
+        .json({ error: 'no pending invite for that email' });
+    res.json({ removed });
+  },
+);
 
 export default router;

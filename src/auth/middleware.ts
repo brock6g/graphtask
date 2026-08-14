@@ -16,11 +16,17 @@ import pool from '../db.ts';
 import type { UserRow } from '../db/rows.ts';
 import { getAdapter } from './index.ts';
 import { claimPendingByEmail } from './pending_members.ts';
-import { findActiveByToken as findAgentToken, touchLastUsed } from './agent_tokens.ts';
+import {
+  findActiveByToken as findAgentToken,
+  touchLastUsed,
+} from './agent_tokens.ts';
 import { errorMessage } from '../errors.ts';
 import type { AuthIdentity } from './types.ts';
 
-async function ensureUserRow(provider: string, info: AuthIdentity): Promise<UserRow> {
+async function ensureUserRow(
+  provider: string,
+  info: AuthIdentity,
+): Promise<UserRow> {
   const result = await pool.query<UserRow>(
     `INSERT INTO users (provider, provider_user_id, email, display_name)
      VALUES ($1, $2, $3, $4)
@@ -28,7 +34,12 @@ async function ensureUserRow(provider: string, info: AuthIdentity): Promise<User
        SET email = EXCLUDED.email,
            display_name = EXCLUDED.display_name
      RETURNING *`,
-    [provider, info.providerUserId, info.email ?? null, info.displayName ?? null],
+    [
+      provider,
+      info.providerUserId,
+      info.email ?? null,
+      info.displayName ?? null,
+    ],
   );
   return result.rows[0];
 }
@@ -54,7 +65,9 @@ async function checkAgentToken(req: Request): Promise<BearerCheck> {
   if (!plaintext.startsWith('gt_')) return null;
   const tokenRow = await findAgentToken(plaintext);
   if (!tokenRow) return { error: 'invalid' };
-  const u = await pool.query<UserRow>('SELECT * FROM users WHERE id = $1', [tokenRow.user_id]);
+  const u = await pool.query<UserRow>('SELECT * FROM users WHERE id = $1', [
+    tokenRow.user_id,
+  ]);
   if (u.rows.length === 0) return { error: 'invalid' };
   touchLastUsed(tokenRow.id).catch((err) =>
     console.error('agent_tokens touch failed —', errorMessage(err)),
@@ -62,7 +75,11 @@ async function checkAgentToken(req: Request): Promise<BearerCheck> {
   return { user: u.rows[0] };
 }
 
-export async function verifyAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
+export async function verifyAuth(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
   req.user = null;
   req.viaAgentToken = false;
   try {

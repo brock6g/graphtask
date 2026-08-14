@@ -14,7 +14,9 @@ export async function addPending(
   emailRaw: unknown,
   role: MemberRole,
 ): Promise<PendingMemberRow | null> {
-  const email = String(emailRaw || '').trim().toLowerCase();
+  const email = String(emailRaw || '')
+    .trim()
+    .toLowerCase();
   if (!email) return null;
   const r = await pool.query<PendingMemberRow>(
     `INSERT INTO pending_members (graph_id, email, role)
@@ -50,7 +52,9 @@ export async function removePending(
   graphId: string,
   emailRaw: unknown,
 ): Promise<PendingMemberRow | null> {
-  const email = String(emailRaw || '').trim().toLowerCase();
+  const email = String(emailRaw || '')
+    .trim()
+    .toLowerCase();
   if (!email) return null;
   const r = await pool.query<PendingMemberRow>(
     `DELETE FROM pending_members
@@ -68,7 +72,9 @@ export async function claimPendingByEmail(
   userId: string,
   emailRaw: string,
 ): Promise<string[]> {
-  const email = String(emailRaw || '').trim().toLowerCase();
+  const email = String(emailRaw || '')
+    .trim()
+    .toLowerCase();
   if (!userId || !email) return [];
   const client = await pool.connect();
   try {

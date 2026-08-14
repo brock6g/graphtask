@@ -45,7 +45,9 @@ router.get<{ gid: string }>('/shortest-path', async (req, res) => {
   const to = parseInt(String(req.query.to));
 
   if (!from || !to || isNaN(from) || isNaN(to))
-    return res.status(400).json({ error: 'from and to must be valid integers' });
+    return res
+      .status(400)
+      .json({ error: 'from and to must be valid integers' });
 
   // Undirected BFS over dependency edges via recursive CTE. Doesn't depend
   // on pgrouting (which isn't packaged for Postgres 18 yet); for the graph
@@ -71,7 +73,7 @@ router.get<{ gid: string }>('/shortest-path', async (req, res) => {
      WHERE node = $2
      ORDER BY cost ASC
      LIMIT 1`,
-    [from, to, gid]
+    [from, to, gid],
   );
 
   if (result.rows.length === 0) {
@@ -84,7 +86,7 @@ router.get<{ gid: string }>('/shortest-path', async (req, res) => {
   const tasks = await pool.query<BfsTaskProjection>(
     `SELECT id, meta->>'title' AS title, meta->>'status' AS status
      FROM tasks WHERE id = ANY($1) AND graph_id = $2 ORDER BY array_position($1, id)`,
-    [path, gid]
+    [path, gid],
   );
 
   res.json({ path, cost, tasks: tasks.rows });
@@ -100,14 +102,14 @@ router.get<{ gid: string }>('/', async (req, res) => {
     `SELECT id, meta->>'title' AS title, meta->>'description' AS description,
             meta->>'status' AS status, meta, version, external_id
      FROM tasks WHERE graph_id = $1 ORDER BY id`,
-    [gid]
+    [gid],
   );
   const links = await pool.query<GraphLinkProjection>(
     // Emit `purpose` (canonical, E15.A1) AND the derived `type` so the canvas
     // keeps rendering off `type` with no change while agents read `purpose`.
     `SELECT id, source_id AS source, target_id AS target, purpose, type, meta, version
      FROM edges WHERE graph_id = $1 ORDER BY id`,
-    [gid]
+    [gid],
   );
   res.json({ nodes: nodes.rows, links: links.rows });
 });

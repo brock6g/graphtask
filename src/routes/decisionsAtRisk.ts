@@ -65,12 +65,26 @@ router.post<{ gid: string }>('/', async (req, res, next) => {
   const b = requestBody(req);
   const { gid } = req.params;
 
-  const staleDays = num(b.staleDays, 'staleDays', DEFAULTS.staleDays, { min: 0 });
-  const lowConfidenceBelow = num(b.lowConfidenceBelow, 'lowConfidenceBelow', DEFAULTS.lowConfidenceBelow, { min: 0, max: 1 });
-  const maxResults = num(b.maxResults, 'maxResults', DEFAULTS.maxResults, { min: 1, max: MAX_RESULTS_CAP, integer: true });
-  if ('error' in staleDays) return res.status(400).json({ error: staleDays.error });
-  if ('error' in lowConfidenceBelow) return res.status(400).json({ error: lowConfidenceBelow.error });
-  if ('error' in maxResults) return res.status(400).json({ error: maxResults.error });
+  const staleDays = num(b.staleDays, 'staleDays', DEFAULTS.staleDays, {
+    min: 0,
+  });
+  const lowConfidenceBelow = num(
+    b.lowConfidenceBelow,
+    'lowConfidenceBelow',
+    DEFAULTS.lowConfidenceBelow,
+    { min: 0, max: 1 },
+  );
+  const maxResults = num(b.maxResults, 'maxResults', DEFAULTS.maxResults, {
+    min: 1,
+    max: MAX_RESULTS_CAP,
+    integer: true,
+  });
+  if ('error' in staleDays)
+    return res.status(400).json({ error: staleDays.error });
+  if ('error' in lowConfidenceBelow)
+    return res.status(400).json({ error: lowConfidenceBelow.error });
+  if ('error' in maxResults)
+    return res.status(400).json({ error: maxResults.error });
 
   try {
     // One pass: decisions + their blast radius, their grounds with per-ground
@@ -132,7 +146,12 @@ router.post<{ gid: string }>('/', async (req, res, next) => {
         WHERE r.decision_id IS NOT NULL OR d.id IN (SELECT id FROM contra)
         ORDER BY importance DESC, d.id ASC
         LIMIT $4`,
-      [gid, String(staleDays.value), lowConfidenceBelow.value, maxResults.value + 1],
+      [
+        gid,
+        String(staleDays.value),
+        lowConfidenceBelow.value,
+        maxResults.value + 1,
+      ],
     );
 
     const truncated = rows.length > maxResults.value;

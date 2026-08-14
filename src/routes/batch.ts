@@ -2,12 +2,22 @@ import { Router } from 'express';
 import type { PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
 import { withTx } from '../db.ts';
-import { parseMarkdown, serializeMarkdown, validateMeta, applyDefaults } from '../markdown.ts';
+import {
+  parseMarkdown,
+  serializeMarkdown,
+  validateMeta,
+  applyDefaults,
+} from '../markdown.ts';
 import type { TaskMeta } from '../markdown.ts';
 import { mergeFields } from '../merge.ts';
 import type { MergeContext } from '../merge.ts';
 import { flattenTask, unflattenTask } from '../taskFields.ts';
-import { normalizeMeta, flattenEdge, unflattenEdge, resolveEdgeKind } from './edges.ts';
+import {
+  normalizeMeta,
+  flattenEdge,
+  unflattenEdge,
+  resolveEdgeKind,
+} from './edges.ts';
 import type { EdgePurpose, EdgeType } from '../edgePurpose.ts';
 import { isErrorWithCode } from '../errors.ts';
 import { isRecord, requestBody } from '../http/requestBody.ts';
@@ -46,8 +56,15 @@ const MAX_ID_LEN = 200; // cap on client-supplied external_id / run_id (TEXT col
 // a value a human or an earlier pass set. Explicit null still clears
 // (mergeFields escape hatch).
 const PROTECTED_TASK_KEYS = [
-  'status', 'x', 'y', 'color', 'background-image',
-  'significance', 'confidence', 'verified_at', 'decided_at',
+  'status',
+  'x',
+  'y',
+  'color',
+  'background-image',
+  'significance',
+  'confidence',
+  'verified_at',
+  'decided_at',
 ];
 const PROTECTED_EDGE_KEYS = ['meta.color', 'meta.curve'];
 
@@ -58,7 +75,14 @@ function stableStringify(v: unknown): string {
   if (v === null || typeof v !== 'object') return JSON.stringify(v ?? null);
   if (Array.isArray(v)) return '[' + v.map(stableStringify).join(',') + ']';
   const record = isRecord(v) ? v : {};
-  return '{' + Object.keys(record).sort().map((k) => JSON.stringify(k) + ':' + stableStringify(record[k])).join(',') + '}';
+  return (
+    '{' +
+    Object.keys(record)
+      .sort()
+      .map((k) => JSON.stringify(k) + ':' + stableStringify(record[k]))
+      .join(',') +
+    '}'
+  );
 }
 function valueEqual(a: unknown, b: unknown): boolean {
   return stableStringify(a) === stableStringify(b);
@@ -69,7 +93,11 @@ function valueEqual(a: unknown, b: unknown): boolean {
 class BatchError extends Error {
   status: number;
   failedAt: { kind: 'node' | 'edge'; index: number } | undefined;
-  constructor(status: number, message: string, failedAt?: { kind: 'node' | 'edge'; index: number }) {
+  constructor(
+    status: number,
+    message: string,
+    failedAt?: { kind: 'node' | 'edge'; index: number },
+  ) {
     super(message);
     this.name = 'BatchError';
     this.status = status;
@@ -80,7 +108,12 @@ class BatchError extends Error {
 // Does adding/keeping source→target as a dependency close a loop? (Identical
 // recursive-CTE to the edges route, run over the post-upsert committed-in-txn
 // state.) "Does target reach source via dependency edges in this graph?"
-async function wouldCycle(client: PoolClient, gid: string, sourceId: number, targetId: number): Promise<boolean> {
+async function wouldCycle(
+  client: PoolClient,
+  gid: string,
+  sourceId: number,
+  targetId: number,
+): Promise<boolean> {
   const r = await client.query<{ 1: number }>(
     `WITH RECURSIVE chain AS (
        SELECT target_id AS node FROM edges
@@ -121,25 +154,40 @@ async function resolveEndpoint(
         [gid, ref],
       );
       if (r.rows.length === 0) {
-        throw new BatchError(400, `edge endpoint external_id "${ref}" not found in this graph`, {
-          kind: 'edge',
-          index: idx,
-        });
+        throw new BatchError(
+          400,
+          `edge endpoint external_id "${ref}" not found in this graph`,
+          {
+            kind: 'edge',
+            index: idx,
+          },
+        );
       }
       id = r.rows[0].id;
     }
   } else {
-    throw new BatchError(400, 'edge source/target must be a task id or an external_id string', {
-      kind: 'edge',
-      index: idx,
-    });
+    throw new BatchError(
+      400,
+      'edge source/target must be a task id or an external_id string',
+      {
+        kind: 'edge',
+        index: idx,
+      },
+    );
   }
-  const chk = await client.query<{ 1: number }>('SELECT 1 FROM tasks WHERE id = $1 AND graph_id = $2', [id, gid]);
+  const chk = await client.query<{ 1: number }>(
+    'SELECT 1 FROM tasks WHERE id = $1 AND graph_id = $2',
+    [id, gid],
+  );
   if (chk.rows.length === 0) {
-    throw new BatchError(400, `edge endpoint ${ref} is not a task in this graph`, {
-      kind: 'edge',
-      index: idx,
-    });
+    throw new BatchError(
+      400,
+      `edge endpoint ${ref} is not a task in this graph`,
+      {
+        kind: 'edge',
+        index: idx,
+      },
+    );
   }
   return id;
 }
@@ -174,17 +222,25 @@ router.post<{ gid: string }>('/', async (req, res) => {
   const edges = body.edges ?? [];
   const rawRunId = typeof body.run_id === 'string' ? body.run_id.trim() : '';
   if (rawRunId.length > MAX_ID_LEN)
-    return res.status(400).json({ error: `run_id must be ${MAX_ID_LEN} characters or fewer` });
+    return res
+      .status(400)
+      .json({ error: `run_id must be ${MAX_ID_LEN} characters or fewer` });
   const runId = rawRunId !== '' ? rawRunId : randomUUID();
 
-  if (!Array.isArray(nodes)) return res.status(400).json({ error: 'nodes must be an array' });
-  if (!Array.isArray(edges)) return res.status(400).json({ error: 'edges must be an array' });
+  if (!Array.isArray(nodes))
+    return res.status(400).json({ error: 'nodes must be an array' });
+  if (!Array.isArray(edges))
+    return res.status(400).json({ error: 'edges must be an array' });
   if (nodes.length === 0 && edges.length === 0)
     return res.status(400).json({ error: 'provide at least one node or edge' });
   if (nodes.length > MAX_NODES)
-    return res.status(400).json({ error: `nodes must be ${MAX_NODES} or fewer per call` });
+    return res
+      .status(400)
+      .json({ error: `nodes must be ${MAX_NODES} or fewer per call` });
   if (edges.length > MAX_EDGES)
-    return res.status(400).json({ error: `edges must be ${MAX_EDGES} or fewer per call` });
+    return res
+      .status(400)
+      .json({ error: `edges must be ${MAX_EDGES} or fewer per call` });
 
   // ---- pre-validate node specs (fail fast with the offending index) ----
   const nodeSpecs: NodeSpec[] = [];
@@ -193,23 +249,27 @@ router.post<{ gid: string }>('/', async (req, res) => {
     const n = isRecord(nodes[i]) ? nodes[i] : {};
     const extId = typeof n.external_id === 'string' ? n.external_id.trim() : '';
     if (extId === '')
-      return res
-        .status(400)
-        .json({ error: 'each node needs a non-empty external_id', failedAt: { kind: 'node', index: i } });
+      return res.status(400).json({
+        error: 'each node needs a non-empty external_id',
+        failedAt: { kind: 'node', index: i },
+      });
     if (extId.length > MAX_ID_LEN)
-      return res
-        .status(400)
-        .json({ error: `external_id must be ${MAX_ID_LEN} characters or fewer`, failedAt: { kind: 'node', index: i } });
+      return res.status(400).json({
+        error: `external_id must be ${MAX_ID_LEN} characters or fewer`,
+        failedAt: { kind: 'node', index: i },
+      });
     if (seenExt.has(extId))
-      return res
-        .status(400)
-        .json({ error: `duplicate external_id "${extId}" within batch`, failedAt: { kind: 'node', index: i } });
+      return res.status(400).json({
+        error: `duplicate external_id "${extId}" within batch`,
+        failedAt: { kind: 'node', index: i },
+      });
     seenExt.add(extId);
     const content = n.content;
     if (typeof content !== 'string' || content === '')
-      return res
-        .status(400)
-        .json({ error: 'each node needs content', failedAt: { kind: 'node', index: i } });
+      return res.status(400).json({
+        error: 'each node needs content',
+        failedAt: { kind: 'node', index: i },
+      });
     const parsed = parseMarkdown(content);
     if (parsed.frontmatterError)
       return res.status(400).json({
@@ -218,7 +278,10 @@ router.post<{ gid: string }>('/', async (req, res) => {
       });
     const meta = applyDefaults(parsed.meta);
     const vErr = validateMeta(meta);
-    if (vErr) return res.status(400).json({ error: vErr, failedAt: { kind: 'node', index: i } });
+    if (vErr)
+      return res
+        .status(400)
+        .json({ error: vErr, failedAt: { kind: 'node', index: i } });
     nodeSpecs.push({
       externalId: extId,
       meta, // defaulted — used for the CREATE path + up-front validation
@@ -233,28 +296,43 @@ router.post<{ gid: string }>('/', async (req, res) => {
   for (let i = 0; i < edges.length; i++) {
     const e = isRecord(edges[i]) ? edges[i] : {};
     if (e.source === undefined || e.source === null)
-      return res.status(400).json({ error: 'edge source is required', failedAt: { kind: 'edge', index: i } });
+      return res.status(400).json({
+        error: 'edge source is required',
+        failedAt: { kind: 'edge', index: i },
+      });
     if (e.target === undefined || e.target === null)
-      return res.status(400).json({ error: 'edge target is required', failedAt: { kind: 'edge', index: i } });
+      return res.status(400).json({
+        error: 'edge target is required',
+        failedAt: { kind: 'edge', index: i },
+      });
     const kind = resolveEdgeKind(e);
     if ('error' in kind)
-      return res.status(400).json({ error: kind.error, failedAt: { kind: 'edge', index: i } });
+      return res
+        .status(400)
+        .json({ error: kind.error, failedAt: { kind: 'edge', index: i } });
     const nm = normalizeMeta(e.meta || {});
-    if ('error' in nm) return res.status(400).json({ error: nm.error, failedAt: { kind: 'edge', index: i } });
+    if ('error' in nm)
+      return res
+        .status(400)
+        .json({ error: nm.error, failedAt: { kind: 'edge', index: i } });
     edgeSpecs.push({
       source: typeof e.source === 'string' ? e.source.trim() : e.source,
       target: typeof e.target === 'string' ? e.target.trim() : e.target,
       type: kind.type,
       purpose: kind.purpose,
       meta: nm.meta,
-      externalId: typeof e.external_id === 'string' ? e.external_id.trim() : null,
+      externalId:
+        typeof e.external_id === 'string' ? e.external_id.trim() : null,
       index: i,
     });
   }
 
   try {
     const result = await withTx(async (client) => {
-      const og = await client.query<{ owner_user_id: string | null }>('SELECT owner_user_id FROM graphs WHERE id = $1', [gid]);
+      const og = await client.query<{ owner_user_id: string | null }>(
+        'SELECT owner_user_id FROM graphs WHERE id = $1',
+        [gid],
+      );
       if (og.rows.length === 0) throw new BatchError(404, 'graph not found');
       const graphOwnerId = og.rows[0].owner_user_id ?? null;
 
@@ -263,7 +341,10 @@ router.post<{ gid: string }>('/', async (req, res) => {
       await client.query('LOCK TABLE edges IN SHARE ROW EXCLUSIVE MODE');
 
       const writerCtx = (
-        currentRow: { last_modified_by: WriterType | null; last_modified_by_user: string | null },
+        currentRow: {
+          last_modified_by: WriterType | null;
+          last_modified_by_user: string | null;
+        },
         protectedKeys: string[],
       ): MergeContext => ({
         writerType: req.writerType,
@@ -276,7 +357,9 @@ router.post<{ gid: string }>('/', async (req, res) => {
 
       // ---- upsert nodes ----
       const extToId = new Map<string, number>();
-      const outNodes: Array<TaskRow & { _op: 'created' | 'updated' | 'unchanged' }> = [];
+      const outNodes: Array<
+        TaskRow & { _op: 'created' | 'updated' | 'unchanged' }
+      > = [];
       let createdNodes = 0;
       let updatedNodes = 0;
       let unchangedNodes = 0;
@@ -297,7 +380,15 @@ router.post<{ gid: string }>('/', async (req, res) => {
             `INSERT INTO tasks
                (graph_id, content, meta, external_id, run_id, last_modified_by, last_modified_by_user)
              VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
-            [gid, normalized, JSON.stringify(spec.meta), spec.externalId, runId, req.writerType, req.user?.id ?? null],
+            [
+              gid,
+              normalized,
+              JSON.stringify(spec.meta),
+              spec.externalId,
+              runId,
+              req.writerType,
+              req.user?.id ?? null,
+            ],
           );
           const row = ins.rows[0];
           extToId.set(spec.externalId, row.id);
@@ -312,7 +403,8 @@ router.post<{ gid: string }>('/', async (req, res) => {
           // (not a defaulted value), which is what trips the protection. base =
           // the client's base_content for true reconciliation, else current
           // (writer-wins on what it sets, omitted-protected kept).
-          const baseContent = spec.baseContent != null ? spec.baseContent : cur.content;
+          const baseContent =
+            spec.baseContent != null ? spec.baseContent : cur.content;
           const baseParsed = parseMarkdown(baseContent);
           const baseMeta = applyDefaults(baseParsed.meta);
           const curParsed = parseMarkdown(cur.content);
@@ -326,7 +418,11 @@ router.post<{ gid: string }>('/', async (req, res) => {
           const out = unflattenTask(merged);
           const finalMeta = applyDefaults(out.meta); // stringify text fields; default status only if truly absent on both sides
           const vErr = validateMeta(finalMeta);
-          if (vErr) throw new BatchError(409, `merged node invalid: ${vErr}`, { kind: 'node', index: i });
+          if (vErr)
+            throw new BatchError(409, `merged node invalid: ${vErr}`, {
+              kind: 'node',
+              index: i,
+            });
           // Idempotent no-op: a re-run that changes nothing skips the write, so
           // it doesn't bump version/updated_at, fire SSE, or wake the indexer —
           // and run_id keeps its CREATION value (see schema comment).
@@ -340,7 +436,13 @@ router.post<{ gid: string }>('/', async (req, res) => {
                   SET content = $1, meta = $2, version = version + 1,
                       last_modified_by = $3, last_modified_by_user = $4, updated_at = NOW()
                 WHERE id = $5 RETURNING *`,
-              [normalized, JSON.stringify(finalMeta), req.writerType, req.user?.id ?? null, cur.id],
+              [
+                normalized,
+                JSON.stringify(finalMeta),
+                req.writerType,
+                req.user?.id ?? null,
+                cur.id,
+              ],
             );
             outNodes.push({ ...upd.rows[0], _op: 'updated' });
             updatedNodes++;
@@ -349,20 +451,40 @@ router.post<{ gid: string }>('/', async (req, res) => {
       }
 
       // ---- resolve + upsert edges (idempotent on their endpoints) ----
-      const outEdges: Array<EdgeRow & { _op: 'created' | 'updated' | 'unchanged' }> = [];
+      const outEdges: Array<
+        EdgeRow & { _op: 'created' | 'updated' | 'unchanged' }
+      > = [];
       let createdEdges = 0;
       let updatedEdges = 0;
       let unchangedEdges = 0;
 
-      const resolved: Array<EdgeSpec & { source_id: number; target_id: number }> = [];
+      const resolved: Array<
+        EdgeSpec & { source_id: number; target_id: number }
+      > = [];
       for (const spec of edgeSpecs) {
-        const sourceId = await resolveEndpoint(client, gid, extToId, spec.source, spec.index);
-        const targetId = await resolveEndpoint(client, gid, extToId, spec.target, spec.index);
+        const sourceId = await resolveEndpoint(
+          client,
+          gid,
+          extToId,
+          spec.source,
+          spec.index,
+        );
+        const targetId = await resolveEndpoint(
+          client,
+          gid,
+          extToId,
+          spec.target,
+          spec.index,
+        );
         if (sourceId === targetId)
-          throw new BatchError(400, 'edge source and target must be different', {
-            kind: 'edge',
-            index: spec.index,
-          });
+          throw new BatchError(
+            400,
+            'edge source and target must be different',
+            {
+              kind: 'edge',
+              index: spec.index,
+            },
+          );
         resolved.push({ ...spec, source_id: sourceId, target_id: targetId });
       }
 
@@ -379,8 +501,16 @@ router.post<{ gid: string }>('/', async (req, res) => {
                (graph_id, source_id, target_id, type, purpose, meta, external_id, run_id, last_modified_by, last_modified_by_user)
              VALUES ($1, $2, $3, $4::edge_type, $5, $6, $7, $8, $9, $10) RETURNING *`,
             [
-              gid, spec.source_id, spec.target_id, spec.type, spec.purpose, JSON.stringify(spec.meta),
-              spec.externalId, runId, req.writerType, req.user?.id ?? null,
+              gid,
+              spec.source_id,
+              spec.target_id,
+              spec.type,
+              spec.purpose,
+              JSON.stringify(spec.meta),
+              spec.externalId,
+              runId,
+              req.writerType,
+              req.user?.id ?? null,
             ],
           );
           outEdges.push({ ...ins.rows[0], _op: 'created' });
@@ -403,7 +533,10 @@ router.post<{ gid: string }>('/', async (req, res) => {
           );
           const fin = unflattenEdge(merged);
           // Idempotent no-op: skip the write (no version bump / SSE / run_id churn).
-          if (fin.purpose === cur.purpose && valueEqual(fin.meta || {}, cur.meta || {})) {
+          if (
+            fin.purpose === cur.purpose &&
+            valueEqual(fin.meta || {}, cur.meta || {})
+          ) {
             outEdges.push({ ...cur, _op: 'unchanged' });
             unchangedEdges++;
           } else {
@@ -412,7 +545,14 @@ router.post<{ gid: string }>('/', async (req, res) => {
                   SET type = $1::edge_type, purpose = $2, meta = $3, version = version + 1,
                       last_modified_by = $4, last_modified_by_user = $5
                 WHERE id = $6 RETURNING *`,
-              [fin.type, fin.purpose, JSON.stringify(fin.meta), req.writerType, req.user?.id ?? null, cur.id],
+              [
+                fin.type,
+                fin.purpose,
+                JSON.stringify(fin.meta),
+                req.writerType,
+                req.user?.id ?? null,
+                cur.id,
+              ],
             );
             outEdges.push({ ...upd.rows[0], _op: 'updated' });
             updatedEdges++;
@@ -445,15 +585,23 @@ router.post<{ gid: string }>('/', async (req, res) => {
   } catch (err) {
     const failedAt = err instanceof BatchError ? err.failedAt : undefined;
     const respond = (status: number, message: string) => {
-      const out: { error: string; failedAt?: { kind: 'node' | 'edge'; index: number } } = { error: message };
+      const out: {
+        error: string;
+        failedAt?: { kind: 'node' | 'edge'; index: number };
+      } = { error: message };
       if (failedAt !== undefined) out.failedAt = failedAt;
       return res.status(status).json(out);
     };
     if (err instanceof BatchError) return respond(err.status, err.message);
     if (isErrorWithCode(err) && err.code === '23505')
-      return respond(409, 'a node external_id or edge already exists (concurrent batch?)');
-    if (isErrorWithCode(err) && err.code === '23503') return respond(400, 'referenced task or graph does not exist');
-    if (isErrorWithCode(err) && err.code === '23514') return respond(400, 'a node or edge violated a constraint');
+      return respond(
+        409,
+        'a node external_id or edge already exists (concurrent batch?)',
+      );
+    if (isErrorWithCode(err) && err.code === '23503')
+      return respond(400, 'referenced task or graph does not exist');
+    if (isErrorWithCode(err) && err.code === '23514')
+      return respond(400, 'a node or edge violated a constraint');
     throw err;
   }
 });

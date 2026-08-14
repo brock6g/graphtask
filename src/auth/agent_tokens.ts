@@ -88,7 +88,9 @@ export async function revokeToken(
   return r.rows[0] || null;
 }
 
-export async function findActiveByToken(plaintext: string): Promise<AgentTokenRow | null> {
+export async function findActiveByToken(
+  plaintext: string,
+): Promise<AgentTokenRow | null> {
   if (!plaintext) return null;
   const r = await pool.query<AgentTokenRow>(
     `SELECT * FROM agent_tokens

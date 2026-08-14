@@ -16,10 +16,16 @@
 
 import { errorMessage } from '../errors.ts';
 import { getJoiner } from './fusion.ts';
-import type { Candidate, Joiner, Postprocessor, Retriever, SearchContext } from './types.ts';
+import type {
+  Candidate,
+  Joiner,
+  Postprocessor,
+  Retriever,
+  SearchContext,
+} from './types.ts';
 
 function now(): number {
-  return (typeof performance !== 'undefined' && performance.now)
+  return typeof performance !== 'undefined' && performance.now
     ? performance.now()
     : Date.now();
 }
@@ -62,7 +68,13 @@ export class SearchPipeline {
   postprocessors: Postprocessor[];
   topK: number;
 
-  constructor({ retrievers, joiner, fusionOpts = {}, postprocessors = [], topK = 10 }: PipelineParts = {}) {
+  constructor({
+    retrievers,
+    joiner,
+    fusionOpts = {},
+    postprocessors = [],
+    topK = 10,
+  }: PipelineParts = {}) {
     if (!Array.isArray(retrievers) || retrievers.length === 0) {
       throw new Error('SearchPipeline needs at least one retriever');
     }
@@ -78,7 +90,13 @@ export class SearchPipeline {
    */
   async run(query: string, ctx: SearchContext = {}): Promise<PipelineResult> {
     const t0 = now();
-    const timings: PipelineTimings = { retrievers: {}, fusion: 0, postprocessors: {}, total: 0, errors: [] };
+    const timings: PipelineTimings = {
+      retrievers: {},
+      fusion: 0,
+      postprocessors: {},
+      total: 0,
+      errors: [],
+    };
 
     // 1. Retrievers in parallel. Each is isolated: a throw becomes [] + a
     //    recorded error, so one broken leg can't sink the others.
@@ -91,7 +109,10 @@ export class SearchPipeline {
           return out;
         } catch (err) {
           timings.retrievers[r.name] = round(now() - rt0);
-          timings.errors.push({ stage: `retriever:${r.name}`, message: errorMessage(err) });
+          timings.errors.push({
+            stage: `retriever:${r.name}`,
+            message: errorMessage(err),
+          });
           return [];
         }
       }),
@@ -103,12 +124,16 @@ export class SearchPipeline {
     const nonEmpty = lists.filter((l) => l.length > 0);
     let candidates: Candidate[];
     try {
-      candidates = nonEmpty.length <= 1
-        ? (nonEmpty[0] || [])           // single leg: no fusion needed, order is already correct
-        : this.joiner.fuse(nonEmpty, this.fusionOpts);
+      candidates =
+        nonEmpty.length <= 1
+          ? nonEmpty[0] || [] // single leg: no fusion needed, order is already correct
+          : this.joiner.fuse(nonEmpty, this.fusionOpts);
     } catch (err) {
-      timings.errors.push({ stage: `fusion:${this.joiner.name}`, message: errorMessage(err) });
-      candidates = nonEmpty[0] || [];   // degrade to the strongest single list
+      timings.errors.push({
+        stage: `fusion:${this.joiner.name}`,
+        message: errorMessage(err),
+      });
+      candidates = nonEmpty[0] || []; // degrade to the strongest single list
     }
     timings.fusion = round(now() - ft0);
 
@@ -122,7 +147,10 @@ export class SearchPipeline {
         timings.postprocessors[pp.name] = round(now() - pt0);
       } catch (err) {
         timings.postprocessors[pp.name] = round(now() - pt0);
-        timings.errors.push({ stage: `postprocessor:${pp.name}`, message: errorMessage(err) });
+        timings.errors.push({
+          stage: `postprocessor:${pp.name}`,
+          message: errorMessage(err),
+        });
         // leave `candidates` as-is — graceful degradation
       }
     }

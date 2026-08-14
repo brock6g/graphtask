@@ -11,7 +11,13 @@
 // pull document text from ctx.corpus (the same corpus every stage shares), so
 // reranking scores the real node text, not just the lexical snippet.
 
-import type { Candidate, Doc, Postprocessor, RerankProvider, SearchContext } from '../types.ts';
+import type {
+  Candidate,
+  Doc,
+  Postprocessor,
+  RerankProvider,
+  SearchContext,
+} from '../types.ts';
 
 const DEFAULT_TOP_M = 50; // rerank this many fused hits; the tail passes through
 // Cap doc text sent to the cross-encoder. 512 is the #198 sweet spot: sequence
@@ -40,14 +46,24 @@ export interface RerankerOpts {
   input?: RerankerInput;
 }
 
-export function createReranker({ provider, topM = DEFAULT_TOP_M, maxChars = DEFAULT_MAX_CHARS, input = 'head' }: RerankerOpts = {}): Postprocessor {
+export function createReranker({
+  provider,
+  topM = DEFAULT_TOP_M,
+  maxChars = DEFAULT_MAX_CHARS,
+  input = 'head',
+}: RerankerOpts = {}): Postprocessor {
   if (!provider) throw new Error('createReranker needs a RerankProvider');
   const mode = ['chunk', 'chunkdesc', 'auto'].includes(input) ? input : 'head';
 
   return {
     name: 'rerank',
-    async postprocess(query: string, candidates: Candidate[], ctx: SearchContext = {}): Promise<Candidate[]> {
-      if (!Array.isArray(candidates) || candidates.length === 0) return candidates;
+    async postprocess(
+      query: string,
+      candidates: Candidate[],
+      ctx: SearchContext = {},
+    ): Promise<Candidate[]> {
+      if (!Array.isArray(candidates) || candidates.length === 0)
+        return candidates;
 
       // taskId → document, from the shared corpus. Fall back to the
       // candidate's snippet, then empty, so a missing doc never throws.
@@ -59,15 +75,22 @@ export function createReranker({ provider, topM = DEFAULT_TOP_M, maxChars = DEFA
         if (!doc) {
           t = (c.snippet && c.snippet.text) || '';
         } else {
-          const headText = [doc.title, doc.description, doc.body].filter(Boolean).join('\n');
-          const useChunk = mode === 'chunk' || mode === 'chunkdesc'
-            || (mode === 'auto' && headText.length > maxChars);
+          const headText = [doc.title, doc.description, doc.body]
+            .filter(Boolean)
+            .join('\n');
+          const useChunk =
+            mode === 'chunk' ||
+            mode === 'chunkdesc' ||
+            (mode === 'auto' && headText.length > maxChars);
           if (useChunk) {
             // The evidence the retriever actually matched, headed by the title
             // so the cross-encoder keeps the topical anchor (#227).
             const snippet = c.snippet && c.snippet.text;
             const evidence = snippet || doc.description || doc.body || '';
-            const desc = mode === 'chunkdesc' && doc.description !== evidence ? doc.description : null;
+            const desc =
+              mode === 'chunkdesc' && doc.description !== evidence
+                ? doc.description
+                : null;
             t = [doc.title, desc, evidence].filter(Boolean).join('\n');
           } else {
             t = headText;
@@ -89,7 +112,7 @@ export function createReranker({ provider, topM = DEFAULT_TOP_M, maxChars = DEFA
           ...c,
           score: scores[i],
           source: 'rerank',
-          meta: { ...(c.meta || {}), rerankScore: scores[i], rerankedFrom: c.source },
+          meta: { ...c.meta, rerankScore: scores[i], rerankedFrom: c.source },
         }))
         .sort((a, b) => b.score - a.score);
 

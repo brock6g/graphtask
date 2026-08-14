@@ -31,7 +31,10 @@ function isTaskMetaBag(value: unknown): value is TaskMeta {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-export function unflattenTask(flat: FlatFields): { meta: TaskMeta; body: string } {
+export function unflattenTask(flat: FlatFields): {
+  meta: TaskMeta;
+  body: string;
+} {
   const { [BODY_KEY]: body, ...meta } = isTaskMetaBag(flat) ? flat : {};
   return { meta, body: typeof body === 'string' ? body : '' };
 }

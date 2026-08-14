@@ -49,10 +49,7 @@ function isRecord(value: unknown): value is FlatFields {
 // into top-level keys of the form `<column>.<subkey>`. Lets mergeFields treat
 // two writers touching different keys inside the same JSONB as disjoint
 // edits, instead of seeing the JSONB as one same-field collision.
-export function flattenJsonb(
-  row: unknown,
-  columnName: string,
-): FlatFields {
+export function flattenJsonb(row: unknown, columnName: string): FlatFields {
   const flat: FlatFields = {};
   const rowEntries = isRecord(row) ? Object.entries(row) : [];
   for (const [k, v] of rowEntries) {
@@ -65,7 +62,9 @@ export function flattenJsonb(
   // are not FlatFields-assignable) as well as flat bags; the isRecord narrow
   // above is the single runtime check.
   const nestedValue = isRecord(row) ? row[columnName] : undefined;
-  const nestedEntries = isRecord(nestedValue) ? Object.entries(nestedValue) : [];
+  const nestedEntries = isRecord(nestedValue)
+    ? Object.entries(nestedValue)
+    : [];
   for (const [k, v] of nestedEntries) {
     flat[`${columnName}.${k}`] = v;
   }
@@ -156,13 +155,19 @@ export function mergeFields(
         merged[k] = w;
       } else if (writerType === 'agent' && currentWriterType === 'human') {
         merged[k] = c;
-      } else if (writerType === 'agent' && currentWriterType === 'agent' && graphOwnerId != null) {
+      } else if (
+        writerType === 'agent' &&
+        currentWriterType === 'agent' &&
+        graphOwnerId != null
+      ) {
         // Owner-agent precedence: when one of two conflicting agents is
         // owned by the graph owner, that agent's edit wins. If neither or
         // both match (or graphOwnerId is unknown), fall through to
         // last-write-wins so the existing behavior is preserved.
-        const writerIsOwner = writerOwnerId != null && writerOwnerId === graphOwnerId;
-        const currentIsOwner = currentOwnerId != null && currentOwnerId === graphOwnerId;
+        const writerIsOwner =
+          writerOwnerId != null && writerOwnerId === graphOwnerId;
+        const currentIsOwner =
+          currentOwnerId != null && currentOwnerId === graphOwnerId;
         if (writerIsOwner && !currentIsOwner) merged[k] = w;
         else if (currentIsOwner && !writerIsOwner) merged[k] = c;
         else merged[k] = w;

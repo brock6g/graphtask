@@ -10,7 +10,9 @@ export function errorMessage(value: unknown): string {
   return String(value);
 }
 
-export function isErrorWithCode(value: unknown): value is Error & { code: string } {
+export function isErrorWithCode(
+  value: unknown,
+): value is Error & { code: string } {
   if (!(value instanceof Error)) return false;
   if (!('code' in value)) return false;
   return typeof value.code === 'string';

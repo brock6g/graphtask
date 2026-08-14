@@ -21,7 +21,12 @@ import type { Pool } from 'pg';
 import { resolveConnectionString } from '../db/connectionString.ts';
 import { errorMessage } from '../errors.ts';
 import type { EmbeddingProvider } from './types.ts';
-import { chunkStoreAvailable, ensureStoreVersion, syncTasks, syncAll } from './store.ts';
+import {
+  chunkStoreAvailable,
+  ensureStoreVersion,
+  syncTasks,
+  syncAll,
+} from './store.ts';
 
 const RECONNECT_DELAY_MS = 2000;
 
@@ -48,9 +53,16 @@ export interface ChunkIndexer {
   stop(): Promise<void>;
 }
 
-export function createChunkIndexer({ pool, provider, connectionString, log, tasksPerPass }: ChunkIndexerOpts = {}): ChunkIndexer {
+export function createChunkIndexer({
+  pool,
+  provider,
+  connectionString,
+  log,
+  tasksPerPass,
+}: ChunkIndexerOpts = {}): ChunkIndexer {
   if (!pool) throw new Error('createChunkIndexer needs a pool');
-  if (!provider) throw new Error('createChunkIndexer needs an EmbeddingProvider');
+  if (!provider)
+    throw new Error('createChunkIndexer needs an EmbeddingProvider');
   // Narrowed consts so the types reach the nested queue/listener closures.
   const indexPool: Pool = pool;
   const embeddingProvider: EmbeddingProvider = provider;
@@ -83,11 +95,14 @@ export function createChunkIndexer({ pool, provider, connectionString, log, task
           // queue. We log any per-task failures it reports.
           const results = await syncTasks(indexPool, embeddingProvider, batch);
           for (const r of results) {
-            if (r.status === 'failed') say(`reindex of task ${r.id} failed — ${r.error}`);
+            if (r.status === 'failed')
+              say(`reindex of task ${r.id} failed — ${r.error}`);
           }
         } catch (err) {
           // Defensive: should not happen, but a surprise must not wedge the queue.
-          say(`reindex batch [${batch.join(',')}] failed — ${errorMessage(err)}`);
+          say(
+            `reindex batch [${batch.join(',')}] failed — ${errorMessage(err)}`,
+          );
         }
       }
       draining = null;
@@ -111,12 +126,17 @@ export function createChunkIndexer({ pool, provider, connectionString, log, task
     client.on('notification', (msg) => {
       if (msg.channel !== 'graph_change' || !msg.payload) return;
       let payload: unknown;
-      try { payload = JSON.parse(msg.payload); } catch { return; }
+      try {
+        payload = JSON.parse(msg.payload);
+      } catch {
+        return;
+      }
       const rec = isRecord(payload) ? payload : null;
       // Only task content changes need re-embedding; edge writes don't touch
       // chunk text, and DELETE is handled by the FK CASCADE.
       if (!rec || rec.kind !== 'tasks' || rec.op === 'DELETE') return;
-      if (typeof rec.id === 'number' || typeof rec.id === 'string') enqueue(rec.id);
+      if (typeof rec.id === 'number' || typeof rec.id === 'string')
+        enqueue(rec.id);
     });
 
     // Same reconnect posture as src/sse.ts: the LISTEN side just needs to come
@@ -125,7 +145,8 @@ export function createChunkIndexer({ pool, provider, connectionString, log, task
     client.on('error', (err) => {
       say(`listen client error: ${err.message}`);
       listenClient = null;
-      if (!stopped) setTimeout(() => startListener().catch(() => {}), RECONNECT_DELAY_MS);
+      if (!stopped)
+        setTimeout(() => startListener().catch(() => {}), RECONNECT_DELAY_MS);
     });
 
     await client.connect();
@@ -140,21 +161,34 @@ export function createChunkIndexer({ pool, provider, connectionString, log, task
       while (draining) await draining;
     },
 
-    async start({ listen = true, backfill = true }: StartOpts = {}): Promise<boolean> {
+    async start({
+      listen = true,
+      backfill = true,
+    }: StartOpts = {}): Promise<boolean> {
       if (!(await chunkStoreAvailable(indexPool))) {
-        say('task_chunks not present (pgvector missing) — dense search will run in-memory');
+        say(
+          'task_chunks not present (pgvector missing) — dense search will run in-memory',
+        );
         return false;
       }
       // Resolve the model's dim (lazily learned by both provider backends) and
       // warm the model before any task waits on it.
       await embeddingProvider.embed(['graphtask index warmup']);
-      const { resized } = await ensureStoreVersion(indexPool, embeddingProvider);
-      if (resized) say(`store re-typed to halfvec(${embeddingProvider.dim}) for ${embeddingProvider.modelId}`);
+      const { resized } = await ensureStoreVersion(
+        indexPool,
+        embeddingProvider,
+      );
+      if (resized)
+        say(
+          `store re-typed to halfvec(${embeddingProvider.dim}) for ${embeddingProvider.modelId}`,
+        );
 
       if (listen) await startListener();
 
       if (backfill) {
-        const res = await syncAll(indexPool, embeddingProvider, { log: (m) => say(`backfill: ${m}`) });
+        const res = await syncAll(indexPool, embeddingProvider, {
+          log: (m) => say(`backfill: ${m}`),
+        });
         say(
           `backfill done — ${res.indexed} indexed, ${res.skipped} unchanged` +
             (res.failed ? `, ${res.failed} FAILED` : ''),
@@ -169,7 +203,11 @@ export function createChunkIndexer({ pool, provider, connectionString, log, task
       if (listenClient) {
         const c = listenClient;
         listenClient = null;
-        try { await c.end(); } catch { /* already closed */ }
+        try {
+          await c.end();
+        } catch {
+          /* already closed */
+        }
       }
       while (draining) await draining;
     },

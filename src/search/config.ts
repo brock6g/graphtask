@@ -71,8 +71,15 @@ export function defaultConfig(): SearchConfig {
  *  unknown-key check below. Kept adjacent to defaultConfig(), whose shape it
  *  mirrors: a new knob must appear in both. */
 const CONFIG_KEYS: string[] = [
-  'retrievers', 'fusion', 'postprocessors', 'topK',
-  'providers', 'graphExpand', 'dense', 'lexical', 'queryRewrite',
+  'retrievers',
+  'fusion',
+  'postprocessors',
+  'topK',
+  'providers',
+  'graphExpand',
+  'dense',
+  'lexical',
+  'queryRewrite',
 ];
 
 /**
@@ -108,7 +115,9 @@ export function validateConfig(
 
   for (const key of Object.keys(input)) {
     if (!CONFIG_KEYS.includes(key)) {
-      errors.push(`unknown config key "${key}" (known: ${CONFIG_KEYS.join(', ')})`);
+      errors.push(
+        `unknown config key "${key}" (known: ${CONFIG_KEYS.join(', ')})`,
+      );
     }
   }
 
@@ -116,20 +125,44 @@ export function validateConfig(
   // own messages and returns the narrowed knob (see configModel.ts).
   const retrievers = checkRetrievers(input.retrievers, base, errors);
   const fusion = checkFusion(input.fusion, base, errors);
-  const postprocessors = checkPostprocessors(input.postprocessors, base, errors);
+  const postprocessors = checkPostprocessors(
+    input.postprocessors,
+    base,
+    errors,
+  );
   const topK = checkTopK(input.topK, base, errors);
   const graphExpand = checkGraphExpand(input.graphExpand, base, errors);
   const dense = checkDense(input.dense, base, errors);
   const lexical = checkLexical(input.lexical, base, errors);
   const queryRewrite = checkQueryRewrite(input.queryRewrite, base, errors);
-  const providersInput = isPlainObject(input.providers) ? input.providers : undefined;
+  const providersInput = isPlainObject(input.providers)
+    ? input.providers
+    : undefined;
   const providers = {
-    embedding: checkEmbeddingProvider(isPlainObject(providersInput) ? providersInput.embedding : undefined, base.providers.embedding, errors),
-    rerank: checkRerankProvider(isPlainObject(providersInput) ? providersInput.rerank : undefined, base.providers.rerank, errors),
+    embedding: checkEmbeddingProvider(
+      isPlainObject(providersInput) ? providersInput.embedding : undefined,
+      base.providers.embedding,
+      errors,
+    ),
+    rerank: checkRerankProvider(
+      isPlainObject(providersInput) ? providersInput.rerank : undefined,
+      base.providers.rerank,
+      errors,
+    ),
   };
 
   return {
-    config: { retrievers, fusion, postprocessors, topK, providers, graphExpand, dense, lexical, queryRewrite },
+    config: {
+      retrievers,
+      fusion,
+      postprocessors,
+      topK,
+      providers,
+      graphExpand,
+      dense,
+      lexical,
+      queryRewrite,
+    },
     errors,
   };
 }
@@ -152,10 +185,16 @@ export class SearchConfigError extends Error {
  *  unchecked (route-body) territory: undefined/null validate as the base, and
  *  anything else is narrowed by validateConfig, which 400s non-objects.
  */
-export function assertConfig(input: unknown, base: SearchConfig = defaultConfig()): SearchConfig {
+export function assertConfig(
+  input: unknown,
+  base: SearchConfig = defaultConfig(),
+): SearchConfig {
   const { config, errors } = validateConfig(input, base);
   if (errors.length) {
-    throw new SearchConfigError(`invalid search config: ${errors.join('; ')}`, errors);
+    throw new SearchConfigError(
+      `invalid search config: ${errors.join('; ')}`,
+      errors,
+    );
   }
   return config;
 }
@@ -218,7 +257,10 @@ export function assertConfig(input: unknown, base: SearchConfig = defaultConfig(
 // a bearer token; the provider picks the header from whichever is set (#173
 // §10). MODAL_KEY/MODAL_SECRET act as a shared fallback so a single Modal app
 // secret serves both providers without repeating it.
-function authFromEnv(env: NodeJS.ProcessEnv, prefix: string): { token?: string; modalKey?: string; modalSecret?: string } {
+function authFromEnv(
+  env: NodeJS.ProcessEnv,
+  prefix: string,
+): { token?: string; modalKey?: string; modalSecret?: string } {
   const out: { token?: string; modalKey?: string; modalSecret?: string } = {};
   const token = env[`${prefix}_TOKEN`];
   const modalKey = env[`${prefix}_MODAL_KEY`] || env.MODAL_KEY;
@@ -229,7 +271,9 @@ function authFromEnv(env: NodeJS.ProcessEnv, prefix: string): { token?: string; 
   return out;
 }
 
-export function configFromEnv(env: NodeJS.ProcessEnv = process.env): SearchConfigInput {
+export function configFromEnv(
+  env: NodeJS.ProcessEnv = process.env,
+): SearchConfigInput {
   const cfg: SearchConfigInput = defaultConfig();
 
   const embBackend = env.EMBEDDING_BACKEND || 'none';
@@ -242,11 +286,21 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): SearchConfi
       // Transport knobs: a cold/remote backend (e.g. Modal scaled-to-zero, or a
       // large corpus index batch) can blow past the 10s default and silently
       // degrade to lexical. Let operators raise the ceiling per deployment.
-      ...(env.EMBEDDING_TIMEOUT_MS ? { timeoutMs: Number(env.EMBEDDING_TIMEOUT_MS) } : {}),
-      ...(env.EMBEDDING_RETRIES ? { retries: Number(env.EMBEDDING_RETRIES) } : {}),
-      ...(env.EMBEDDING_BATCH ? { batchSize: Number(env.EMBEDDING_BATCH) } : {}),
-      ...(env.EMBEDDING_QUERY_PREFIX ? { queryPrefix: env.EMBEDDING_QUERY_PREFIX } : {}),
-      ...(env.EMBEDDING_STATIC_DIR ? { staticDir: env.EMBEDDING_STATIC_DIR } : {}),
+      ...(env.EMBEDDING_TIMEOUT_MS
+        ? { timeoutMs: Number(env.EMBEDDING_TIMEOUT_MS) }
+        : {}),
+      ...(env.EMBEDDING_RETRIES
+        ? { retries: Number(env.EMBEDDING_RETRIES) }
+        : {}),
+      ...(env.EMBEDDING_BATCH
+        ? { batchSize: Number(env.EMBEDDING_BATCH) }
+        : {}),
+      ...(env.EMBEDDING_QUERY_PREFIX
+        ? { queryPrefix: env.EMBEDDING_QUERY_PREFIX }
+        : {}),
+      ...(env.EMBEDDING_STATIC_DIR
+        ? { staticDir: env.EMBEDDING_STATIC_DIR }
+        : {}),
       ...authFromEnv(env, 'EMBEDDING'),
     },
     rerank: cfg.providers?.rerank ?? { backend: 'none' },
@@ -259,23 +313,43 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): SearchConfi
   // (1/true) — or simply setting any GRAPH_EXPAND_* knob — lights up the
   // postprocessor. Pushed BEFORE rerank below so when both are on the order is
   // graphExpand → rerank (expand the pool, then rerank what's in it; #197).
-  const geOn = ['1', 'true', 'yes'].includes(String(env.GRAPH_EXPAND || '').toLowerCase())
-    || env.GRAPH_EXPAND_HOPS || env.GRAPH_EXPAND_MAX_PER_SEED
-    || env.GRAPH_EXPAND_MAX || env.GRAPH_EXPAND_EDGE_TYPES;
+  const geOn =
+    ['1', 'true', 'yes'].includes(
+      String(env.GRAPH_EXPAND || '').toLowerCase(),
+    ) ||
+    env.GRAPH_EXPAND_HOPS ||
+    env.GRAPH_EXPAND_MAX_PER_SEED ||
+    env.GRAPH_EXPAND_MAX ||
+    env.GRAPH_EXPAND_EDGE_TYPES;
   if (geOn) {
-    if (env.GRAPH_EXPAND_HOPS) cfg.graphExpand = { ...cfg.graphExpand, hops: Number(env.GRAPH_EXPAND_HOPS) };
+    if (env.GRAPH_EXPAND_HOPS)
+      cfg.graphExpand = {
+        ...cfg.graphExpand,
+        hops: Number(env.GRAPH_EXPAND_HOPS),
+      };
     if (env.GRAPH_EXPAND_MAX_PER_SEED) {
-      cfg.graphExpand = { ...cfg.graphExpand, maxAddedPerSeed: Number(env.GRAPH_EXPAND_MAX_PER_SEED) };
+      cfg.graphExpand = {
+        ...cfg.graphExpand,
+        maxAddedPerSeed: Number(env.GRAPH_EXPAND_MAX_PER_SEED),
+      };
     }
-    if (env.GRAPH_EXPAND_MAX) cfg.graphExpand = { ...cfg.graphExpand, maxAdded: Number(env.GRAPH_EXPAND_MAX) };
+    if (env.GRAPH_EXPAND_MAX)
+      cfg.graphExpand = {
+        ...cfg.graphExpand,
+        maxAdded: Number(env.GRAPH_EXPAND_MAX),
+      };
     if (env.GRAPH_EXPAND_EDGE_TYPES) {
       cfg.graphExpand = {
         ...cfg.graphExpand,
-        edgeTypes: env.GRAPH_EXPAND_EDGE_TYPES.split(',').map((s) => s.trim()).filter(Boolean),
+        edgeTypes: env.GRAPH_EXPAND_EDGE_TYPES.split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
       };
     }
-    if (env.GRAPH_EXPAND_MODE) cfg.graphExpand = { ...cfg.graphExpand, mode: env.GRAPH_EXPAND_MODE };
-    if (!cfg.postprocessors?.includes('graphExpand')) cfg.postprocessors?.push('graphExpand');
+    if (env.GRAPH_EXPAND_MODE)
+      cfg.graphExpand = { ...cfg.graphExpand, mode: env.GRAPH_EXPAND_MODE };
+    if (!cfg.postprocessors?.includes('graphExpand'))
+      cfg.postprocessors?.push('graphExpand');
   }
 
   const rrBackend = env.RERANK_BACKEND || 'none';
@@ -287,7 +361,9 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): SearchConfi
       ...(env.RERANK_MODEL ? { model: env.RERANK_MODEL } : {}),
       ...(env.RERANK_DTYPE ? { dtype: env.RERANK_DTYPE } : {}),
       ...(env.RERANK_INPUT ? { input: env.RERANK_INPUT } : {}),
-      ...(env.RERANK_TIMEOUT_MS ? { timeoutMs: Number(env.RERANK_TIMEOUT_MS) } : {}),
+      ...(env.RERANK_TIMEOUT_MS
+        ? { timeoutMs: Number(env.RERANK_TIMEOUT_MS) }
+        : {}),
       ...(env.RERANK_RETRIES ? { retries: Number(env.RERANK_RETRIES) } : {}),
       ...(env.RERANK_TOPM ? { topM: Number(env.RERANK_TOPM) } : {}),
       ...(env.RERANK_MAXCHARS ? { maxChars: Number(env.RERANK_MAXCHARS) } : {}),
@@ -300,9 +376,11 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): SearchConfi
     cfg.postprocessors?.push('rerank');
   }
 
-  if (env.DENSE_CHUNK_TOPK) cfg.dense = { ...cfg.dense, chunkTopK: Number(env.DENSE_CHUNK_TOPK) };
+  if (env.DENSE_CHUNK_TOPK)
+    cfg.dense = { ...cfg.dense, chunkTopK: Number(env.DENSE_CHUNK_TOPK) };
 
-  if (env.LEXICAL_RANKER) cfg.lexical = { ...cfg.lexical, ranker: env.LEXICAL_RANKER };
+  if (env.LEXICAL_RANKER)
+    cfg.lexical = { ...cfg.lexical, ranker: env.LEXICAL_RANKER };
 
   // Pre-retrieval query rewrite (#436/E11): QUERY_REWRITE=llm turns it on.
   // QUERY_REWRITE_PROVIDER picks the wire format (anthropic|groq, default
@@ -312,9 +390,13 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): SearchConfi
   if (env.QUERY_REWRITE) {
     cfg.queryRewrite = {
       backend: env.QUERY_REWRITE,
-      ...(env.QUERY_REWRITE_PROVIDER ? { provider: env.QUERY_REWRITE_PROVIDER } : {}),
+      ...(env.QUERY_REWRITE_PROVIDER
+        ? { provider: env.QUERY_REWRITE_PROVIDER }
+        : {}),
       ...(env.QUERY_REWRITE_MODEL ? { model: env.QUERY_REWRITE_MODEL } : {}),
-      ...(env.QUERY_REWRITE_BASE_URL ? { baseUrl: env.QUERY_REWRITE_BASE_URL } : {}),
+      ...(env.QUERY_REWRITE_BASE_URL
+        ? { baseUrl: env.QUERY_REWRITE_BASE_URL }
+        : {}),
     };
   }
 

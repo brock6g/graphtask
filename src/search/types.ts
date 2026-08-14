@@ -112,7 +112,10 @@ export interface SearchEdge {
  */
 export interface Retriever {
   name: string;
-  retrieve(query: string, ctx: SearchContext): Candidate[] | Promise<Candidate[]>;
+  retrieve(
+    query: string,
+    ctx: SearchContext,
+  ): Candidate[] | Promise<Candidate[]>;
 }
 
 /**
@@ -121,7 +124,10 @@ export interface Retriever {
  */
 export interface Joiner {
   name: string;
-  fuse(lists: Candidate[][], opts?: { k?: number; weights?: number[] }): Candidate[];
+  fuse(
+    lists: Candidate[][],
+    opts?: { k?: number; weights?: number[] },
+  ): Candidate[];
 }
 
 /**
@@ -131,7 +137,11 @@ export interface Joiner {
  */
 export interface Postprocessor {
   name: string;
-  postprocess(query: string, candidates: Candidate[], ctx: SearchContext): Candidate[] | Promise<Candidate[]>;
+  postprocess(
+    query: string,
+    candidates: Candidate[],
+    ctx: SearchContext,
+  ): Candidate[] | Promise<Candidate[]>;
 }
 
 /**
@@ -163,7 +173,15 @@ export const POSTPROCESSORS = Object.freeze(['graphExpand', 'rerank'] as const);
 export type PostprocessorName = (typeof POSTPROCESSORS)[number];
 export const FUSION_MODES = Object.freeze(['rrf', 'merge', 'concat'] as const);
 export type FusionMode = (typeof FUSION_MODES)[number];
-export const PROVIDER_BACKENDS = Object.freeze(['none', 'http', 'local-onnx', 'local', 'modal', 'api', 'static'] as const);
+export const PROVIDER_BACKENDS = Object.freeze([
+  'none',
+  'http',
+  'local-onnx',
+  'local',
+  'modal',
+  'api',
+  'static',
+] as const);
 export type ProviderBackend = (typeof PROVIDER_BACKENDS)[number];
 
 // Edge types the graphExpander may traverse — the SAME frozen tuple owned by

@@ -15,8 +15,19 @@
 // is only ever consumed when `errors` is empty (assertConfig and the service
 // constructor throw; the route 400s).
 
-import { RETRIEVERS, POSTPROCESSORS, FUSION_MODES, PROVIDER_BACKENDS, EDGE_TYPES } from './types.ts';
-import type { RetrieverName, PostprocessorName, FusionMode, ProviderBackend } from './types.ts';
+import {
+  RETRIEVERS,
+  POSTPROCESSORS,
+  FUSION_MODES,
+  PROVIDER_BACKENDS,
+  EDGE_TYPES,
+} from './types.ts';
+import type {
+  RetrieverName,
+  PostprocessorName,
+  FusionMode,
+  ProviderBackend,
+} from './types.ts';
 import type { EdgeType } from '../edgePurpose.ts';
 
 // ───────────────────────────── the validated model ──────────────────────────
@@ -187,7 +198,11 @@ function hasOwn(input: Record<string, unknown>, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(input, key);
 }
 
-function fieldValue(input: Record<string, unknown>, key: string, fallback: unknown): unknown {
+function fieldValue(
+  input: Record<string, unknown>,
+  key: string,
+  fallback: unknown,
+): unknown {
   return hasOwn(input, key) ? input[key] : fallback;
 }
 
@@ -272,19 +287,28 @@ function isRerankInput(v: unknown): v is RerankInput {
 // field-by-field, pushes the same error messages the JS emitted, and returns
 // an exact result (falling back to base's value on invalid input — the
 // error-path config is never consumed).
-export function checkRetrievers(input: unknown, base: SearchConfig, errors: string[]): RetrieverName[] {
+export function checkRetrievers(
+  input: unknown,
+  base: SearchConfig,
+  errors: string[],
+): RetrieverName[] {
   const merged = input ?? base.retrievers;
   if (!isUnknownArray(merged) || merged.length === 0) {
     errors.push('retrievers must be a non-empty array');
     return base.retrievers;
   }
   for (const r of merged) {
-    if (!isRetrieverName(r)) errors.push(`unknown retriever "${r}" (known: ${RETRIEVERS.join(', ')})`);
+    if (!isRetrieverName(r))
+      errors.push(`unknown retriever "${r}" (known: ${RETRIEVERS.join(', ')})`);
   }
   return merged.filter(isRetrieverName);
 }
 
-export function checkFusion(input: unknown, base: SearchConfig, errors: string[]): FusionConfig {
+export function checkFusion(
+  input: unknown,
+  base: SearchConfig,
+  errors: string[],
+): FusionConfig {
   const inputObject = objectInput(input);
   const mode = checkRequired(
     'fusion.mode',
@@ -313,19 +337,30 @@ export function checkFusion(input: unknown, base: SearchConfig, errors: string[]
   };
 }
 
-export function checkPostprocessors(input: unknown, base: SearchConfig, errors: string[]): PostprocessorName[] {
+export function checkPostprocessors(
+  input: unknown,
+  base: SearchConfig,
+  errors: string[],
+): PostprocessorName[] {
   const merged = input ?? base.postprocessors;
   if (!isUnknownArray(merged)) {
     errors.push('postprocessors must be an array');
     return base.postprocessors;
   }
   for (const p of merged) {
-    if (!isPostprocessorName(p)) errors.push(`unknown postprocessor "${p}" (known: ${POSTPROCESSORS.join(', ')})`);
+    if (!isPostprocessorName(p))
+      errors.push(
+        `unknown postprocessor "${p}" (known: ${POSTPROCESSORS.join(', ')})`,
+      );
   }
   return merged.filter(isPostprocessorName);
 }
 
-export function checkTopK(input: unknown, base: SearchConfig, errors: string[]): number {
+export function checkTopK(
+  input: unknown,
+  base: SearchConfig,
+  errors: string[],
+): number {
   const merged = input ?? base.topK;
   if (!isPositiveInteger(merged)) {
     errors.push('topK must be a positive integer');
@@ -333,18 +368,40 @@ export function checkTopK(input: unknown, base: SearchConfig, errors: string[]):
   return isPositiveInteger(merged) ? merged : base.topK;
 }
 
-export function checkGraphExpand(input: unknown, base: SearchConfig, errors: string[]): GraphExpandConfig {
+export function checkGraphExpand(
+  input: unknown,
+  base: SearchConfig,
+  errors: string[],
+): GraphExpandConfig {
   const inputObject = objectInput(input);
   const hopsValue = fieldValue(inputObject, 'hops', base.graphExpand.hops);
-  const maxAddedPerSeedValue = fieldValue(inputObject, 'maxAddedPerSeed', base.graphExpand.maxAddedPerSeed);
-  const maxAddedValue = fieldValue(inputObject, 'maxAdded', base.graphExpand.maxAdded);
-  const edgeTypesValue = fieldValue(inputObject, 'edgeTypes', base.graphExpand.edgeTypes);
+  const maxAddedPerSeedValue = fieldValue(
+    inputObject,
+    'maxAddedPerSeed',
+    base.graphExpand.maxAddedPerSeed,
+  );
+  const maxAddedValue = fieldValue(
+    inputObject,
+    'maxAdded',
+    base.graphExpand.maxAdded,
+  );
+  const edgeTypesValue = fieldValue(
+    inputObject,
+    'edgeTypes',
+    base.graphExpand.edgeTypes,
+  );
   const modeValue = fieldValue(inputObject, 'mode', base.graphExpand.mode);
   // graphExpand caps must be positive integers; edgeTypes (optional) a subset
   // of the real edge types so a typo'd type can't silently match nothing.
   for (const key of ['hops', 'maxAddedPerSeed', 'maxAdded'] as const) {
-    const v = key === 'hops' ? hopsValue : key === 'maxAddedPerSeed' ? maxAddedPerSeedValue : maxAddedValue;
-    if (!isPositiveInteger(v)) errors.push(`graphExpand.${key} must be a positive integer`);
+    const v =
+      key === 'hops'
+        ? hopsValue
+        : key === 'maxAddedPerSeed'
+          ? maxAddedPerSeedValue
+          : maxAddedValue;
+    if (!isPositiveInteger(v))
+      errors.push(`graphExpand.${key} must be a positive integer`);
   }
   if (modeValue !== undefined && !isGraphExpandMode(modeValue)) {
     errors.push('graphExpand.mode must be one of append, fusion');
@@ -354,28 +411,44 @@ export function checkGraphExpand(input: unknown, base: SearchConfig, errors: str
       errors.push('graphExpand.edgeTypes must be an array');
     } else {
       for (const t of edgeTypesValue) {
-        if (!isEdgeType(t)) errors.push(`graphExpand.edgeTypes has unknown type "${t}" (known: ${EDGE_TYPES.join(', ')})`);
+        if (!isEdgeType(t))
+          errors.push(
+            `graphExpand.edgeTypes has unknown type "${t}" (known: ${EDGE_TYPES.join(', ')})`,
+          );
       }
     }
   }
   return {
     hops: isPositiveInteger(hopsValue) ? hopsValue : base.graphExpand.hops,
-    maxAddedPerSeed:
-      isPositiveInteger(maxAddedPerSeedValue)
-        ? maxAddedPerSeedValue
-        : base.graphExpand.maxAddedPerSeed,
-    maxAdded: isPositiveInteger(maxAddedValue) ? maxAddedValue : base.graphExpand.maxAdded,
+    maxAddedPerSeed: isPositiveInteger(maxAddedPerSeedValue)
+      ? maxAddedPerSeedValue
+      : base.graphExpand.maxAddedPerSeed,
+    maxAdded: isPositiveInteger(maxAddedValue)
+      ? maxAddedValue
+      : base.graphExpand.maxAdded,
     ...(edgeTypesValue !== undefined && isUnknownArray(edgeTypesValue)
       ? { edgeTypes: edgeTypesValue.filter(isEdgeType) }
       : {}),
     ...(modeValue !== undefined
-      ? { mode: isGraphExpandMode(modeValue) ? modeValue : base.graphExpand.mode }
+      ? {
+          mode: isGraphExpandMode(modeValue)
+            ? modeValue
+            : base.graphExpand.mode,
+        }
       : {}),
   };
 }
 
-export function checkDense(input: unknown, base: SearchConfig, errors: string[]): DenseConfig {
-  const chunkTopK = fieldValue(objectInput(input), 'chunkTopK', base.dense.chunkTopK);
+export function checkDense(
+  input: unknown,
+  base: SearchConfig,
+  errors: string[],
+): DenseConfig {
+  const chunkTopK = fieldValue(
+    objectInput(input),
+    'chunkTopK',
+    base.dense.chunkTopK,
+  );
   if (!isPositiveInteger(chunkTopK)) {
     errors.push('dense.chunkTopK must be a positive integer');
   }
@@ -384,7 +457,11 @@ export function checkDense(input: unknown, base: SearchConfig, errors: string[])
   };
 }
 
-export function checkLexical(input: unknown, base: SearchConfig, errors: string[]): LexicalConfig {
+export function checkLexical(
+  input: unknown,
+  base: SearchConfig,
+  errors: string[],
+): LexicalConfig {
   const ranker = fieldValue(objectInput(input), 'ranker', base.lexical.ranker);
   if (!isLexicalRanker(ranker)) {
     errors.push('lexical.ranker must be one of tiered, bm25');
@@ -392,7 +469,11 @@ export function checkLexical(input: unknown, base: SearchConfig, errors: string[
   return { ranker: isLexicalRanker(ranker) ? ranker : base.lexical.ranker };
 }
 
-export function checkQueryRewrite(input: unknown, base: SearchConfig, errors: string[]): QueryRewriteConfig {
+export function checkQueryRewrite(
+  input: unknown,
+  base: SearchConfig,
+  errors: string[],
+): QueryRewriteConfig {
   const inputObject = objectInput(input);
   const backend = checkRequired(
     'queryRewrite.backend',
@@ -444,13 +525,43 @@ function checkProviderBackend(
 ): ProviderBackendConfig {
   const backendValue = fieldValue(input, 'backend', base.backend);
   if (backendValue !== undefined && !isProviderBackend(backendValue)) {
-    errors.push(`providers.${label}.backend must be one of ${PROVIDER_BACKENDS.join(', ')}`);
+    errors.push(
+      `providers.${label}.backend must be one of ${PROVIDER_BACKENDS.join(', ')}`,
+    );
   }
   const backend = isProviderBackend(backendValue) ? backendValue : base.backend;
-  const url = checkOptional(`providers.${label}.url`, fieldValue(input, 'url', base.url), base.url, isString, 'a string', errors);
-  const model = checkOptional(`providers.${label}.model`, fieldValue(input, 'model', base.model), base.model, isString, 'a string', errors);
-  const token = checkOptional(`providers.${label}.token`, fieldValue(input, 'token', base.token), base.token, isString, 'a string', errors);
-  const modalKey = checkOptional(`providers.${label}.modalKey`, fieldValue(input, 'modalKey', base.modalKey), base.modalKey, isString, 'a string', errors);
+  const url = checkOptional(
+    `providers.${label}.url`,
+    fieldValue(input, 'url', base.url),
+    base.url,
+    isString,
+    'a string',
+    errors,
+  );
+  const model = checkOptional(
+    `providers.${label}.model`,
+    fieldValue(input, 'model', base.model),
+    base.model,
+    isString,
+    'a string',
+    errors,
+  );
+  const token = checkOptional(
+    `providers.${label}.token`,
+    fieldValue(input, 'token', base.token),
+    base.token,
+    isString,
+    'a string',
+    errors,
+  );
+  const modalKey = checkOptional(
+    `providers.${label}.modalKey`,
+    fieldValue(input, 'modalKey', base.modalKey),
+    base.modalKey,
+    isString,
+    'a string',
+    errors,
+  );
   const modalSecret = checkOptional(
     `providers.${label}.modalSecret`,
     fieldValue(input, 'modalSecret', base.modalSecret),
@@ -494,7 +605,14 @@ export function checkEmbeddingProvider(
 ): EmbeddingProviderConfig {
   const inputObject = objectInput(input);
   const common = checkProviderBackend('embedding', inputObject, base, errors);
-  const dim = checkOptional('providers.embedding.dim', fieldValue(inputObject, 'dim', base.dim), base.dim, isFiniteNumber, 'a number', errors);
+  const dim = checkOptional(
+    'providers.embedding.dim',
+    fieldValue(inputObject, 'dim', base.dim),
+    base.dim,
+    isFiniteNumber,
+    'a number',
+    errors,
+  );
   const batchSize = checkOptional(
     'providers.embedding.batchSize',
     fieldValue(inputObject, 'batchSize', base.batchSize),
@@ -535,7 +653,14 @@ export function checkRerankProvider(
 ): RerankProviderConfig {
   const inputObject = objectInput(input);
   const common = checkProviderBackend('rerank', inputObject, base, errors);
-  const dtype = checkOptional('providers.rerank.dtype', fieldValue(inputObject, 'dtype', base.dtype), base.dtype, isString, 'a string', errors);
+  const dtype = checkOptional(
+    'providers.rerank.dtype',
+    fieldValue(inputObject, 'dtype', base.dtype),
+    base.dtype,
+    isString,
+    'a string',
+    errors,
+  );
   const inputMode = checkOptional(
     'providers.rerank.input',
     fieldValue(inputObject, 'input', base.input),
@@ -552,7 +677,14 @@ export function checkRerankProvider(
     'a number',
     errors,
   );
-  const topM = checkOptional('providers.rerank.topM', fieldValue(inputObject, 'topM', base.topM), base.topM, isFiniteNumber, 'a number', errors);
+  const topM = checkOptional(
+    'providers.rerank.topM',
+    fieldValue(inputObject, 'topM', base.topM),
+    base.topM,
+    isFiniteNumber,
+    'a number',
+    errors,
+  );
   const maxChars = checkOptional(
     'providers.rerank.maxChars',
     fieldValue(inputObject, 'maxChars', base.maxChars),

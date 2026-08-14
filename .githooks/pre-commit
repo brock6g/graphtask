@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Pre-commit guardrails — fast gates that keep the tree honest between commits.
+# Enable once per clone:  git config core.hooksPath .githooks
+# Emergency skip:         GUARDRAILS_SKIP=1 git commit ...
+#
+# All four gates run on the full tree because each is sub-second to a few
+# seconds (oxlint ~70ms, oxfmt ~130ms, quality-gate ~1s, tsc a few seconds).
+# The heavy gates (vitest suite, eval) belong to CI and `npm run check`.
+set -u
+
+if [ "${GUARDRAILS_SKIP:-0}" = "1" ]; then
+  echo "guardrails: skipped via GUARDRAILS_SKIP"
+  exit 0
+fi
+
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+
+if [ ! -d node_modules ]; then
+  echo "guardrails: node_modules missing — run npm ci first"
+  exit 1
+fi
+
+npx --no-install oxlint src || { echo "guardrails: oxlint failed — run 'npm run lint:fix' for autofixable issues"; exit 1; }
+npx --no-install oxfmt --check src scripts || { echo "guardrails: formatting drift — run 'npm run format'"; exit 1; }
+node scripts/quality-gate.mjs || { echo "guardrails: thermo-nuclear quality gate failed (any/!/casts/@ts-*/1k-lines/.js-in-src)"; exit 1; }
+npx --no-install tsc --noEmit || { echo "guardrails: tsc --noEmit failed"; exit 1; }
+
+exit 0

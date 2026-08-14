@@ -55,7 +55,12 @@ export function rrf(lists: Candidate[][], opts: FusionOpts = {}): Candidate[] {
         // Keep the richest representative: prefer one that carries a snippet.
         if (!existing.cand.snippet && cand.snippet) existing.cand = cand;
       } else {
-        acc.set(key, { cand, score: contribution, order: order++, sources: new Set([cand.source]) });
+        acc.set(key, {
+          cand,
+          score: contribution,
+          order: order++,
+          sources: new Set([cand.source]),
+        });
       }
     });
   });
@@ -67,7 +72,10 @@ export function rrf(lists: Candidate[][], opts: FusionOpts = {}): Candidate[] {
  * lists it appears in. Requires comparable scores, so it's a niche alternate;
  * RRF is the default precisely because it doesn't.
  */
-export function merge(lists: Candidate[][], opts: FusionOpts = {}): Candidate[] {
+export function merge(
+  lists: Candidate[][],
+  opts: FusionOpts = {},
+): Candidate[] {
   const weights = opts.weights;
   const acc = new Map<string, AccEntry>();
   let order = 0;
@@ -82,7 +90,12 @@ export function merge(lists: Candidate[][], opts: FusionOpts = {}): Candidate[] 
         existing.sources.add(cand.source);
         if (!existing.cand.snippet && cand.snippet) existing.cand = cand;
       } else {
-        acc.set(key, { cand, score: contribution, order: order++, sources: new Set([cand.source]) });
+        acc.set(key, {
+          cand,
+          score: contribution,
+          order: order++,
+          sources: new Set([cand.source]),
+        });
       }
     }
   });
@@ -119,25 +132,34 @@ export function concat(lists: Candidate[][]): Candidate[] {
  *  making dense look like it contributed nothing even when it shaped the
  *  rank. `meta.sources` carries the full, deduped list of contributing
  *  retrievers so callers can tell agreement from single-leg-only hits. */
-function finalize(acc: Map<string, AccEntry>, mode: 'rrf' | 'merge'): Candidate[] {
+function finalize(
+  acc: Map<string, AccEntry>,
+  mode: 'rrf' | 'merge',
+): Candidate[] {
   const rows = [...acc.values()];
-  rows.sort((a, b) => (b.score - a.score) || (a.order - b.order));
+  rows.sort((a, b) => b.score - a.score || a.order - b.order);
   return rows.map(({ cand, score, sources }) =>
     makeCandidate(cand.taskId, score, cand.source, {
       ...(cand.snippet ? { snippet: cand.snippet } : {}),
-      meta: { ...(cand.meta || {}), fusedBy: mode, sources: [...sources].sort() },
+      meta: { ...cand.meta, fusedBy: mode, sources: [...sources].sort() },
     }),
   );
 }
 
-const STRATEGIES = { rrf, merge, concat } satisfies Record<FusionStrategyName, (lists: Candidate[][], opts?: FusionOpts) => Candidate[]>;
+const STRATEGIES = { rrf, merge, concat } satisfies Record<
+  FusionStrategyName,
+  (lists: Candidate[][], opts?: FusionOpts) => Candidate[]
+>;
 
 type FusionStrategyName = 'rrf' | 'merge' | 'concat';
 
 /** Resolve a joiner by config mode. Unknown modes fall back to RRF (the safe
  *  default) rather than throwing — fusion should never be the thing that hard-
  *  fails a search. Config validation rejects unknown modes up front anyway. */
-export function getJoiner(mode: FusionStrategyName = 'rrf'): { name: FusionStrategyName; fuse: (lists: Candidate[][], opts?: FusionOpts) => Candidate[] } {
+export function getJoiner(mode: FusionStrategyName = 'rrf'): {
+  name: FusionStrategyName;
+  fuse: (lists: Candidate[][], opts?: FusionOpts) => Candidate[];
+} {
   const fn = STRATEGIES[mode] || rrf;
   return { name: mode in STRATEGIES ? mode : 'rrf', fuse: fn };
 }

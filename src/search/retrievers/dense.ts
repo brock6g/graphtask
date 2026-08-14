@@ -20,7 +20,13 @@ import type { Pool } from 'pg';
 import { chunkParts } from '../chunking.ts';
 import type { ChunkOpts } from '../chunking.ts';
 import { makeCandidate } from '../types.ts';
-import type { Candidate, Doc, EmbeddingProvider, Retriever, SearchContext } from '../types.ts';
+import type {
+  Candidate,
+  Doc,
+  EmbeddingProvider,
+  Retriever,
+  SearchContext,
+} from '../types.ts';
 import { chunkStoreAvailable, annSearchChunks } from '../store.ts';
 
 const DEFAULT_TOPK = 50; // #173 §10: dense top-k 50 (collapsed nodes)
@@ -47,8 +53,14 @@ interface ChunkIndex {
   vectors: number[][];
 }
 
-export function createDenseRetriever({ provider, topK = DEFAULT_TOPK, chunkOpts = {}, queryPrefix = '' }: DenseRetrieverOpts = {}): Retriever {
-  if (!provider) throw new Error('createDenseRetriever needs an EmbeddingProvider');
+export function createDenseRetriever({
+  provider,
+  topK = DEFAULT_TOPK,
+  chunkOpts = {},
+  queryPrefix = '',
+}: DenseRetrieverOpts = {}): Retriever {
+  if (!provider)
+    throw new Error('createDenseRetriever needs an EmbeddingProvider');
   // Narrowed const so the type reaches the nested buildIndex/retrieve closures.
   const embeddingProvider: EmbeddingProvider = provider;
 
@@ -63,13 +75,20 @@ export function createDenseRetriever({ provider, topK = DEFAULT_TOPK, chunkOpts 
     const chunks: ChunkIndex['chunks'] = [];
     for (const doc of corpus) {
       const parts = chunkParts(
-        { title: doc.title ?? '', description: doc.description ?? '', body: doc.body ?? '' },
+        {
+          title: doc.title ?? '',
+          description: doc.description ?? '',
+          body: doc.body ?? '',
+        },
         chunkOpts,
       );
-      for (const c of parts) chunks.push({ taskId: doc.id, text: c.text, embedText: c.embedText });
+      for (const c of parts)
+        chunks.push({ taskId: doc.id, text: c.text, embedText: c.embedText });
     }
     if (chunks.length === 0) return { chunks: [], vectors: [] };
-    const vectors = await embeddingProvider.embed(chunks.map((c) => c.embedText));
+    const vectors = await embeddingProvider.embed(
+      chunks.map((c) => c.embedText),
+    );
     return { chunks, vectors };
   }
 
@@ -84,7 +103,10 @@ export function createDenseRetriever({ provider, topK = DEFAULT_TOPK, chunkOpts 
 
   return {
     name: 'dense',
-    async retrieve(query: string, ctx: SearchContext = {}): Promise<Candidate[]> {
+    async retrieve(
+      query: string,
+      ctx: SearchContext = {},
+    ): Promise<Candidate[]> {
       const corpus = ctx.corpus || [];
       if (corpus.length === 0) return [];
       const { chunks, vectors } = await getIndex(corpus);
@@ -102,7 +124,8 @@ export function createDenseRetriever({ provider, topK = DEFAULT_TOPK, chunkOpts 
       for (let i = 0; i < chunks.length; i++) {
         const score = dot(qvec, vectors[i]);
         const cur = best.get(chunks[i].taskId);
-        if (!cur || score > cur.score) best.set(chunks[i].taskId, { score, text: chunks[i].text });
+        if (!cur || score > cur.score)
+          best.set(chunks[i].taskId, { score, text: chunks[i].text });
       }
 
       const limit = ctx.denseTopK ?? topK;
@@ -141,19 +164,35 @@ export interface StoreDenseRetrieverOpts {
  *   • the store has no rows for this graph yet (indexer still backfilling) —
  *     slower but correct beats silently empty.
  */
-export function createStoreDenseRetriever({ pool, provider, topK = DEFAULT_TOPK, chunkTopK = DEFAULT_TOPK, chunkOpts = {}, queryPrefix = '' }: StoreDenseRetrieverOpts = {}): Retriever {
+export function createStoreDenseRetriever({
+  pool,
+  provider,
+  topK = DEFAULT_TOPK,
+  chunkTopK = DEFAULT_TOPK,
+  chunkOpts = {},
+  queryPrefix = '',
+}: StoreDenseRetrieverOpts = {}): Retriever {
   if (!pool) throw new Error('createStoreDenseRetriever needs a pool');
-  if (!provider) throw new Error('createStoreDenseRetriever needs an EmbeddingProvider');
+  if (!provider)
+    throw new Error('createStoreDenseRetriever needs an EmbeddingProvider');
   // Narrowed const so the type reaches the nested retrieve closure.
   const embeddingProvider: EmbeddingProvider = provider;
   // The in-memory fallback gets the same prefix; both paths receive the RAW
   // query and prepend exactly once.
-  const memory = createDenseRetriever({ provider: embeddingProvider, topK, chunkOpts, queryPrefix });
+  const memory = createDenseRetriever({
+    provider: embeddingProvider,
+    topK,
+    chunkOpts,
+    queryPrefix,
+  });
   let availablePromise: Promise<boolean> | null = null; // table existence can't change mid-process; check once
 
   return {
     name: 'dense',
-    async retrieve(query: string, ctx: SearchContext = {}): Promise<Candidate[]> {
+    async retrieve(
+      query: string,
+      ctx: SearchContext = {},
+    ): Promise<Candidate[]> {
       // Scope: one graph (ctx.gid) or a set (ctx.gids — cross-graph search).
       const scope = ctx.gids && ctx.gids.length ? ctx.gids : ctx.gid;
       const eligible = scope && ctx.corpusFromStore === true;

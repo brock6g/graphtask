@@ -117,7 +117,9 @@ interface AdjEntry {
   idx: number;
 }
 
-function buildAdjacency(edges: readonly NormalizedEdge[]): Map<number, AdjEntry[]> {
+function buildAdjacency(
+  edges: readonly NormalizedEdge[],
+): Map<number, AdjEntry[]> {
   const adj = new Map<number, AdjEntry[]>();
   const push = (a: number, b: number, i: number) => {
     const list = adj.get(a);
@@ -264,7 +266,10 @@ function computeReady(
  * @param opts.minRegionSize components below this go to `singletons` (default 2)
  */
 export function derivePlanRegions(
-  input: { nodes?: readonly PlanNodeInput[]; edges?: readonly PlanEdgeInput[] } = {},
+  input: {
+    nodes?: readonly PlanNodeInput[];
+    edges?: readonly PlanEdgeInput[];
+  } = {},
   opts: PlanRegionOptions = {},
 ): PlanRegionsResult {
   const purposes = opts.purposes ?? DEFAULT_PURPOSES;
@@ -330,7 +335,8 @@ export function derivePlanRegions(
       // Recompute the split for THIS edge only: remove it and see the two sides.
       const without = filtered.filter((_, j) => j !== i);
       const sides = findComponents(without, [e.source, e.target]);
-      const sideOf = (n: number) => sides.find((c) => c.includes(n))?.length ?? 1;
+      const sideOf = (n: number) =>
+        sides.find((c) => c.includes(n))?.length ?? 1;
       const compIdx = compOf.get(e.source);
       return {
         source_id: e.source,
@@ -339,7 +345,7 @@ export function derivePlanRegions(
         sideA: sideOf(e.source),
         sideB: sideOf(e.target),
         region: compIdx ?? null,
-        regionSize: compIdx === undefined ? null : compSize[compIdx] ?? null,
+        regionSize: compIdx === undefined ? null : (compSize[compIdx] ?? null),
       };
     })
     // Widest severance first — the biggest single points of failure.
@@ -357,4 +363,9 @@ export function derivePlanRegions(
   };
 }
 
-export default { derivePlanRegions, findBridges, ALL_PURPOSES, DEFAULT_PURPOSES };
+export default {
+  derivePlanRegions,
+  findBridges,
+  ALL_PURPOSES,
+  DEFAULT_PURPOSES,
+};

@@ -85,7 +85,8 @@ const NODE_TYPE_MAX = 40;
 // Date.parse guard rejects impossible calendar dates (e.g. 2026-13-45) that
 // still match the shape, while the regex rejects free text ("tomorrow",
 // "not-a-date") and bare numbers that Date.parse would otherwise coerce.
-const ISO_DATETIME_RE = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:?\d{2})?)?$/;
+const ISO_DATETIME_RE =
+  /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:?\d{2})?)?$/;
 export function isIsoDatetime(v: unknown): boolean {
   if (v instanceof Date) return !Number.isNaN(v.getTime());
   if (typeof v !== 'string') return false;
@@ -94,13 +95,21 @@ export function isIsoDatetime(v: unknown): boolean {
 }
 
 export function validateMeta(meta: TaskMeta): string | null {
-  if (!meta.title || typeof meta.title !== 'string' || meta.title.trim() === '') {
+  if (
+    !meta.title ||
+    typeof meta.title !== 'string' ||
+    meta.title.trim() === ''
+  ) {
     return 'title is required';
   }
   if (typeof meta.title === 'string' && meta.title.length > 100) {
     return 'title must be 100 characters or less';
   }
-  if (meta.description !== undefined && typeof meta.description === 'string' && meta.description.length > 200) {
+  if (
+    meta.description !== undefined &&
+    typeof meta.description === 'string' &&
+    meta.description.length > 200
+  ) {
     return 'description must be 200 characters or less';
   }
   if (meta.status && !VALID_STATUSES.some((s) => s === meta.status)) {
@@ -164,7 +173,10 @@ export function applyDefaults(meta: TaskMeta): TaskMeta {
   if (result.description !== undefined && result.description !== null) {
     result.description = String(result.description);
   }
-  if (result['background-image'] !== undefined && result['background-image'] !== null) {
+  if (
+    result['background-image'] !== undefined &&
+    result['background-image'] !== null
+  ) {
     result['background-image'] = String(result['background-image']);
   }
   // E15.A2 reserved fields. `type` is coerced to a string for consistency with

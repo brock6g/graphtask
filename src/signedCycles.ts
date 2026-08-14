@@ -150,7 +150,14 @@ export function findSignedInconsistencies(
               inconsistencies.push(
                 canonicalCycle(
                   [...path],
-                  [...edgesOnPath, { source: node, target: origin, purpose: purposeOf(contra) }],
+                  [
+                    ...edgesOnPath,
+                    {
+                      source: node,
+                      target: origin,
+                      purpose: purposeOf(contra),
+                    },
+                  ],
                   total,
                 ),
               );
@@ -167,7 +174,11 @@ export function findSignedInconsistencies(
         if (edgesOnPath.length + 1 >= maxCycleLen) continue; // closing edge would exceed cap
         onPath.add(to);
         path.push(to);
-        edgesOnPath.push({ source: node, target: to, purpose: purposeOf(contra) });
+        edgesOnPath.push({
+          source: node,
+          target: to,
+          purpose: purposeOf(contra),
+        });
         dfs(to, contradicts + contra);
         edgesOnPath.pop();
         path.pop();
@@ -193,7 +204,11 @@ export function findSignedInconsistencies(
     }
   }
 
-  return { inconsistencies, truncated, scanned: { nodes: nodes.size, edges: edgeCount } };
+  return {
+    inconsistencies,
+    truncated,
+    scanned: { nodes: nodes.size, edges: edgeCount },
+  };
 }
 
 export default { findSignedInconsistencies };

@@ -32,7 +32,9 @@ interface TaskAttributionProjection {
 
 router.post('/', async (req, res, next) => {
   if (!req.user) {
-    return res.status(401).json({ error: 'cross-graph search requires a signed-in user' });
+    return res
+      .status(401)
+      .json({ error: 'cross-graph search requires a signed-in user' });
   }
   const { query } = requestBody(req);
   if (typeof query !== 'string' || query.trim() === '') {
@@ -48,7 +50,12 @@ router.post('/', async (req, res, next) => {
       [req.user.id],
     );
     if (graphs.length === 0) {
-      return res.json({ query, results: [], timings: { total: 0 }, graphs: {} });
+      return res.json({
+        query,
+        results: [],
+        timings: { total: 0 },
+        graphs: {},
+      });
     }
 
     const gids = graphs.map((g) => g.id);
@@ -65,7 +72,11 @@ router.post('/', async (req, res, next) => {
     const byTask = new Map(taskRows.map((t) => [String(t.id), t]));
     const results = candidates.map((c) => {
       const t = byTask.get(String(c.taskId));
-      return { ...c, graphId: t ? t.graph_id : null, title: t ? t.title : null };
+      return {
+        ...c,
+        graphId: t ? t.graph_id : null,
+        title: t ? t.title : null,
+      };
     });
 
     res.json({

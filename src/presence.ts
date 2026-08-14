@@ -33,7 +33,12 @@ export interface PresenceWriter {
 
 // One writer can appear on many graphs; one graph can hold many writers. The
 // key is the writer id (the same one used by selection state and X-Writer-Id).
-export type PresenceEventOp = 'announce' | 'rename' | 'active' | 'idle' | 'depart';
+export type PresenceEventOp =
+  | 'announce'
+  | 'rename'
+  | 'active'
+  | 'idle'
+  | 'depart';
 
 export type PresenceListener = (
   graphId: string,
@@ -61,12 +66,20 @@ function clampName(name: unknown, fallback: string): string {
   if (typeof name !== 'string') return fallback;
   const trimmed = name.trim();
   if (!trimmed) return fallback;
-  return trimmed.length > MAX_NAME_LENGTH ? trimmed.slice(0, MAX_NAME_LENGTH) : trimmed;
+  return trimmed.length > MAX_NAME_LENGTH
+    ? trimmed.slice(0, MAX_NAME_LENGTH)
+    : trimmed;
 }
 
-function notify(graphId: string, op: PresenceEventOp, writer: PresenceWriter): void {
+function notify(
+  graphId: string,
+  op: PresenceEventOp,
+  writer: PresenceWriter,
+): void {
   for (const fn of listeners) {
-    try { fn(graphId, op, writer); } catch {}
+    try {
+      fn(graphId, op, writer);
+    } catch {}
   }
 }
 
@@ -79,7 +92,10 @@ function getOrCreateGraph(graphId: string): Map<string, PresenceWriter> {
   return m;
 }
 
-export function announce(graphId: string, input: AnnounceInput = {}): PresenceWriter | null {
+export function announce(
+  graphId: string,
+  input: AnnounceInput = {},
+): PresenceWriter | null {
   const { id, name, type, owner_user_id } = input;
   if (!id || typeof id !== 'string' || id.length > MAX_ID_LENGTH) return null;
   const m = getOrCreateGraph(graphId);
@@ -121,7 +137,8 @@ export function touch(
   if (!writerId) return null;
   const m = writers.get(graphId);
   const prev = m?.get(writerId);
-  if (!prev) return announce(graphId, { id: writerId, name, type, owner_user_id });
+  if (!prev)
+    return announce(graphId, { id: writerId, name, type, owner_user_id });
   prev.lastSeen = Date.now();
   if (owner_user_id != null && prev.owner_user_id == null) {
     prev.owner_user_id = owner_user_id;

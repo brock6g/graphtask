@@ -44,14 +44,20 @@ async function startListener(): Promise<void> {
   client.on('notification', (msg) => {
     if (msg.channel !== 'graph_change' || !msg.payload) return;
     let payload: unknown;
-    try { payload = JSON.parse(msg.payload); } catch { return; }
+    try {
+      payload = JSON.parse(msg.payload);
+    } catch {
+      return;
+    }
     const rec = isRecord(payload) ? payload : null;
     if (!rec || typeof rec.graph_id !== 'string') return;
     const set = subscribers.get(rec.graph_id);
     if (!set || set.size === 0) return;
     const frame = `data: ${JSON.stringify(rec)}\n\n`;
     for (const res of set) {
-      try { res.write(frame); } catch {}
+      try {
+        res.write(frame);
+      } catch {}
     }
   });
 
@@ -108,7 +114,9 @@ export function broadcastGraphEvent(graphId: string, payload: unknown): void {
   if (!set || set.size === 0) return;
   const frame = `data: ${JSON.stringify(payload)}\n\n`;
   for (const res of set) {
-    try { res.write(frame); } catch {}
+    try {
+      res.write(frame);
+    } catch {}
   }
 }
 export { broadcastGraphEvent as broadcastPresence };

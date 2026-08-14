@@ -36,10 +36,17 @@ router.get<{ gid: string }>('/', async (req, res) => {
   const { gid } = req.params;
   // Fresh every time — a regenerated report must show without a hard refresh.
   res.set('Cache-Control', 'no-store');
-  const r = await pool.query<ReportRow>('SELECT * FROM reports WHERE graph_id = $1', [gid]);
-  if (r.rows.length === 0) return res.status(404).json({ error: 'no report yet' });
+  const r = await pool.query<ReportRow>(
+    'SELECT * FROM reports WHERE graph_id = $1',
+    [gid],
+  );
+  if (r.rows.length === 0)
+    return res.status(404).json({ error: 'no report yet' });
   const { graph, graphMember } = graphContext(req);
-  res.json({ ...r.rows[0], viewer_can_edit: canEdit(req.user, graph, graphMember) });
+  res.json({
+    ...r.rows[0],
+    viewer_can_edit: canEdit(req.user, graph, graphMember),
+  });
 });
 
 // GET /meta — a cheap, body-less existence + staleness probe (E16.6). Read-gated
@@ -59,8 +66,9 @@ router.get<{ gid: string }>('/meta', async (req, res) => {
   if (r.rows.length === 0) return res.json({ exists: false });
   const row = r.rows[0];
   const graphUpdatedAt = graphContext(req).graph.updated_at;
-  const stale = graphUpdatedAt != null
-    && new Date(row.generated_at).getTime() < new Date(graphUpdatedAt).getTime();
+  const stale =
+    graphUpdatedAt != null &&
+    new Date(row.generated_at).getTime() < new Date(graphUpdatedAt).getTime();
   res.json({
     exists: true,
     title: row.title,
@@ -99,22 +107,35 @@ router.put<{ gid: string }>('/', async (req, res) => {
   const b = requestBody(req);
 
   const title = typeof b.title === 'string' ? b.title : '';
-  if (title.trim().length === 0) return res.status(400).json({ error: 'title is required' });
-  if (title.length > 200) return res.status(400).json({ error: 'title must be 200 characters or fewer' });
+  if (title.trim().length === 0)
+    return res.status(400).json({ error: 'title is required' });
+  if (title.length > 200)
+    return res
+      .status(400)
+      .json({ error: 'title must be 200 characters or fewer' });
 
   let description = b.description === undefined ? null : b.description;
   if (description !== null) {
-    if (typeof description !== 'string') return res.status(400).json({ error: 'description must be a string or null' });
-    if (description.length > 500) return res.status(400).json({ error: 'description must be 500 characters or fewer' });
+    if (typeof description !== 'string')
+      return res
+        .status(400)
+        .json({ error: 'description must be a string or null' });
+    if (description.length > 500)
+      return res
+        .status(400)
+        .json({ error: 'description must be 500 characters or fewer' });
   }
 
   // A non-string body is coerced to '' rather than rejected — the column is
   // NOT NULL DEFAULT '' and a report with no body yet is a valid state.
   const body = typeof b.body === 'string' ? b.body : '';
 
-  let sourceGraphVersion = b.source_graph_version === undefined ? null : b.source_graph_version;
+  let sourceGraphVersion =
+    b.source_graph_version === undefined ? null : b.source_graph_version;
   if (sourceGraphVersion !== null && !Number.isInteger(sourceGraphVersion)) {
-    return res.status(400).json({ error: 'source_graph_version must be an integer or null' });
+    return res
+      .status(400)
+      .json({ error: 'source_graph_version must be an integer or null' });
   }
 
   let runId = b.run_id === undefined ? null : b.run_id;
@@ -134,7 +155,10 @@ router.put<{ gid: string }>('/', async (req, res) => {
   // this handler (description/source_graph_version/run_id/meta all tolerate
   // null) — a client whose serializer emits null for an unset boolean gets the
   // default, not a 400.
-  const regenerated = b.regenerated === undefined || b.regenerated === null ? false : b.regenerated;
+  const regenerated =
+    b.regenerated === undefined || b.regenerated === null
+      ? false
+      : b.regenerated;
   if (typeof regenerated !== 'boolean') {
     return res.status(400).json({ error: 'regenerated must be a boolean' });
   }
@@ -154,7 +178,16 @@ router.put<{ gid: string }>('/', async (req, res) => {
        generated_at = CASE WHEN $8::boolean THEN NOW() ELSE reports.generated_at END,
        updated_at = NOW()
      RETURNING *`,
-    [gid, title, description, body, sourceGraphVersion, runId, JSON.stringify(meta), regenerated],
+    [
+      gid,
+      title,
+      description,
+      body,
+      sourceGraphVersion,
+      runId,
+      JSON.stringify(meta),
+      regenerated,
+    ],
   );
   res.json(r.rows[0]);
 });
@@ -168,7 +201,8 @@ router.delete<{ gid: string }>('/', async (req, res) => {
     'DELETE FROM reports WHERE graph_id = $1 RETURNING graph_id',
     [gid],
   );
-  if (r.rows.length === 0) return res.status(404).json({ error: 'no report yet' });
+  if (r.rows.length === 0)
+    return res.status(404).json({ error: 'no report yet' });
   res.status(204).end();
 });
 
