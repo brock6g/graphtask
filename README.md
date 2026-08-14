@@ -221,8 +221,7 @@ query calls typed with `query<Row>()` are covered by the static gate; row
 contracts in `src/db/rows.ts` mirror
 the schema's CHECK constraints. Erasable syntax only (Node strips types, it
 does not transform): no enums, namespaces, parameter properties, decorators,
-or path aliases; `.ts` imports carry explicit `.ts` extensions. See
-`.bb/AGENTS.md` for the full agent-facing rules.
+or path aliases; `.ts` imports carry explicit `.ts` extensions.
 
 Formatter-normalized growth baseline (2026-08-14): `src/routes/tasks.ts` is
 630 lines, `src/routes/edges.ts` 622, and `src/routes/batch.ts` 609. The

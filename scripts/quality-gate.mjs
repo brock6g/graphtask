@@ -1,6 +1,4 @@
 // Quality gate — AST-level bans that tsc and oxlint cannot express directly.
-// Materialized from the migration plan's M5 "thermo-nuclear static gates":
-//   docs/plans/2026-08-13-js-to-ts-migration.md (Milestone 5, step 8).
 //
 // Bans across src/ (zero tolerance):
 //   1. explicit `any`

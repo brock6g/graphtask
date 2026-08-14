@@ -3,7 +3,7 @@
 # Enable once per clone:  git config core.hooksPath .githooks
 # Emergency skip:         GUARDRAILS_SKIP=1 git commit ...
 #
-# All four gates run on the full tree because each is sub-second to a few
+# The four fast gates cover src/ and scripts/; each takes sub-second to a few
 # seconds (oxlint ~70ms, oxfmt ~130ms, quality-gate ~1s, tsc a few seconds).
 # The heavy gates (vitest suite, eval) belong to CI and `npm run check`.
 set -u

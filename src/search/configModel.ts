@@ -1,20 +1,3 @@
-// The search config MODEL and its validation machinery — split out of
-// config.ts so that module stays a focused runtime module (defaults,
-// validate/assert, env parsing) while this one owns the exact validated
-// model, the loose input shapes, and the per-knob narrowers that turn input
-// into the model. Everything here is pure; config.ts is the only consumer.
-//
-// Two shape layers live here: `SearchConfigInput` is the loose, partial bag
-// that arrives from a request body or env strings (every knob may be absent
-// or an unchecked string) — it is the runtime-validated boundary.
-// `SearchConfig` is the validated model: literal key unions for the
-// registry-driven knobs, exact numbers for the caps, and only the fields
-// defaultConfig() knows. The check helpers below narrow input into the
-// strict model, pushing human-readable errors; when a knob is invalid the
-// merged config falls back to `base` for that knob — the returned `config`
-// is only ever consumed when `errors` is empty (assertConfig and the service
-// constructor throw; the route 400s).
-
 import {
   RETRIEVERS,
   POSTPROCESSORS,
@@ -30,8 +13,6 @@ import type {
 } from './types.ts';
 import type { EdgeType } from '../edgePurpose.ts';
 import { isRecord } from '../value.ts';
-
-// ───────────────────────────── the validated model ──────────────────────────
 
 export type LexicalRanker = 'tiered' | 'bm25';
 export type QueryRewriteBackend = 'none' | 'llm' | 'fixture';
@@ -68,8 +49,6 @@ export interface QueryRewriteConfig {
   baseUrl?: string;
 }
 
-// Transport/auth knobs shared by both provider blocks (the HTTP-contract
-// backends and the in-process ones); each provider adds its own fields.
 export interface ProviderBackendConfig {
   backend: ProviderBackend;
   url?: string;
@@ -111,11 +90,6 @@ export interface SearchConfig {
   queryRewrite: QueryRewriteConfig;
 }
 
-// ───────────────────────────── the unchecked input ──────────────────────────
-
-// Every field optional and raw: HTTP bodies and env strings are JavaScript
-// territory, so these admit any string where a literal union will be enforced
-// at runtime by the checks below.
 export interface FusionConfigInput {
   mode?: string;
   k?: number;
@@ -145,8 +119,6 @@ export interface QueryRewriteConfigInput {
   baseUrl?: string;
 }
 
-// The union of both provider blocks' fields (dim/batchSize/queryPrefix/
-// staticDir are embedding-only; dtype/input/topM/maxChars rerank-only).
 export interface ProviderConfigInput {
   backend?: string;
   url?: string;
@@ -180,8 +152,6 @@ export interface SearchConfigInput {
   lexical?: LexicalConfigInput;
   queryRewrite?: QueryRewriteConfigInput;
 }
-
-// ───────────────────────────── narrowing machinery ──────────────────────────
 
 export const isPlainObject = isRecord;
 
@@ -250,7 +220,6 @@ function checkRequired<T>(
   return fallback;
 }
 
-// Vocabulary predicates — the single narrowing point for every literal knob.
 function isRetrieverName(v: unknown): v is RetrieverName {
   return isString(v) && RETRIEVERS.some((known) => known === v);
 }
@@ -282,10 +251,6 @@ function isRerankInput(v: unknown): v is RerankInput {
   return v === 'head' || v === 'chunk' || v === 'chunkdesc' || v === 'auto';
 }
 
-// Per-knob checks, in the original validation order. Each narrows raw input
-// field-by-field, pushes the same error messages the JS emitted, and returns
-// an exact result (falling back to base's value on invalid input — the
-// error-path config is never consumed).
 export function checkRetrievers(
   input: unknown,
   base: SearchConfig,
@@ -390,8 +355,6 @@ export function checkGraphExpand(
     base.graphExpand.edgeTypes,
   );
   const modeValue = fieldValue(inputObject, 'mode', base.graphExpand.mode);
-  // graphExpand caps must be positive integers; edgeTypes (optional) a subset
-  // of the real edge types so a typo'd type can't silently match nothing.
   for (const key of ['hops', 'maxAddedPerSeed', 'maxAdded'] as const) {
     const v =
       key === 'hops'
@@ -514,8 +477,6 @@ export function checkQueryRewrite(
   };
 }
 
-// Provider blocks share the transport/auth fields, but each public checker
-// explicitly adds only the fields supported by that provider's contract.
 function checkProviderBackend(
   label: string,
   input: Record<string, unknown>,

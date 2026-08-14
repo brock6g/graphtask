@@ -259,9 +259,6 @@ export interface StaticEmbeddingConfig {
 
 type LoadedModel = GtseArtifact & { tokenizer: WordPieceTokenizer };
 
-/**
- * @returns {EmbeddingProvider}
- */
 export function createStaticEmbeddingProvider(
   cfg: StaticEmbeddingConfig = {},
 ): EmbeddingProvider {
